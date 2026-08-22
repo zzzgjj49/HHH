@@ -36,7 +36,12 @@ test("ships the evidence-first award flow", async () => {
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   const companyRoute = await readFile(new URL("../app/api/company/route.ts", import.meta.url), "utf8");
   assert.match(page, /fetch\(`\/api\/company/);
-  assert.match(page, /三層X-RAY/);
+  assert.match(page, /調査結果/);
+  assert.match(page, /求人条件/);
+  assert.match(page, /重点リスク/);
+  assert.match(page, /会社調査/);
+  assert.match(page, /調査に使った情報源/);
+  assert.doesNotMatch(page, /xray-layers|三層X-RAY/);
   assert.match(page, /東京都の労働相談の状況/);
   assert.match(page, /やさしい日本語/);
   assert.match(page, /面接モード/);
@@ -93,7 +98,8 @@ test("keeps the AI key on the server and provides an AI fallback", async () => {
   assert.match(page, /AUTOMATIC JOB RESEARCH/);
   assert.doesNotMatch(page, /QWEN|千問|Alibaba Cloud|Model Studio/i);
   assert.match(page, /この求人を自動調査する/);
-  assert.match(page, /WEB RESEARCH COMPLETE/);
+  assert.match(page, /CompanyResearch/);
+  assert.match(page, /ReportSources/);
   assert.match(route, /process\.env\.DASHSCOPE_API_KEY/);
   assert.match(route, /qwen3\.8-max/);
   assert.match(route, /response_format/);
