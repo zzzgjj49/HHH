@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 type View = "dashboard" | "home" | "review" | "report" | "questions" | "history" | "interviews" | "compare" | "sources" | "settings";
 type ReportTab = "checks" | "public" | "time";
 type Tone = "green" | "yellow" | "gray";
+type InputMode = "text" | "image" | "url";
 
 type AiInsight = {
   severity: "attention" | "missing" | "positive";
@@ -42,6 +43,7 @@ type SavedAnalysis = {
   id: string;
   job: JobData;
   sourceText: string;
+  sourceUrl?: string;
   isDemo: boolean;
   createdAt: string;
   updatedAt: string;
@@ -154,6 +156,14 @@ function normalizeJob(value: unknown): JobData {
   };
 }
 
+function normalizeSourceUrl(value: unknown) {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) ? url.toString() : "";
+  } catch { return ""; }
+}
+
 function normalizeRecords(value: unknown): SavedAnalysis[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item, index) => {
@@ -176,6 +186,7 @@ function normalizeRecords(value: unknown): SavedAnalysis[] {
       id: typeof raw.id === "string" && raw.id ? raw.id : `migrated-${Date.now()}-${index}`,
       job,
       sourceText: typeof raw.sourceText === "string" ? raw.sourceText : jobToText(job),
+      sourceUrl: normalizeSourceUrl(raw.sourceUrl),
       isDemo: Boolean(raw.isDemo),
       createdAt: typeof raw.createdAt === "string" ? raw.createdAt : now,
       updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : now,
@@ -254,6 +265,7 @@ function recordText(record: SavedAnalysis) {
     `年間休日: ${record.job.holidays || "未記載"}`,
     `福利厚生: ${record.job.benefits || "未記載"}`,
     `仕事内容: ${record.job.description || "未記載"}`,
+    ...(record.sourceUrl ? [`求人URL: ${record.sourceUrl}`] : []),
     "",
     "面接で確認すること",
     ...record.questions.map((question, index) => `${index + 1}. ${question}`),
@@ -268,8 +280,10 @@ function recordText(record: SavedAnalysis) {
 export default function Home() {
   const [view, setView] = useState<View>("home");
   const [tab, setTab] = useState<ReportTab>("checks");
-  const [inputMode, setInputMode] = useState<"text" | "image">("text");
+  const [inputMode, setInputMode] = useState<InputMode>("text");
   const [text, setText] = useState("");
+  const [url, setUrl] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
   const [imageName, setImageName] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [job, setJob] = useState<JobData>(emptyJob);
@@ -324,19 +338,22 @@ export default function Home() {
   const startReview = async () => {
     setAiLoading(true);
     setAiError("");
+    setSourceUrl("");
     setIsDemo(false);
     try {
       const imageDataUrl = inputMode === "image" ? await blobUrlToDataUrl(imageUrl) : undefined;
+      const requestBody = inputMode === "image" ? { imageDataUrl } : inputMode === "url" ? { url } : { text };
       const response = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(inputMode === "image" ? { imageDataUrl } : { text }),
+        body: JSON.stringify(requestBody),
       });
-      const payload = await response.json() as { analysis?: Omit<AiAnalysis, "model"> & { job: JobData }; model?: string; error?: string };
+      const payload = await response.json() as { analysis?: Omit<AiAnalysis, "model"> & { job: JobData }; model?: string; sourceUrl?: string; error?: string };
       if (!response.ok || !payload.analysis) throw new Error(payload.error || "AI解析に失敗しました。");
       const analysis = { ...payload.analysis, model: payload.model || "qwen3.8-max" };
       setJob(normalizeJob(analysis.job));
       setAiAnalysis(analysis);
+      setSourceUrl(normalizeSourceUrl(payload.sourceUrl));
     } catch (error) {
       setJob(inputMode === "text" ? parseJob(text) : emptyJob);
       setAiAnalysis(undefined);
@@ -346,7 +363,7 @@ export default function Home() {
       go("review");
     }
   };
-  const startDemo = () => { setText(demoText); setJob(demoJob); setAiAnalysis(undefined); setAiError(""); setIsDemo(true); setCompanyConfirmed(true); setCurrentRecordId(""); go("report"); };
+  const startDemo = () => { setText(demoText); setUrl(""); setSourceUrl(""); setJob(demoJob); setAiAnalysis(undefined); setAiError(""); setIsDemo(true); setCompanyConfirmed(true); setCurrentRecordId(""); go("report"); };
   const handleImage = (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
@@ -358,10 +375,10 @@ export default function Home() {
   const confirmCompany = () => {
     const now = new Date().toISOString();
     if (currentRecordId) {
-      setRecords((items) => items.map((item) => item.id === currentRecordId ? { ...item, job, sourceText: text, isDemo, aiAnalysis, questions: aiAnalysis?.questions.length ? aiAnalysis.questions : item.questions, updatedAt: now } : item));
+      setRecords((items) => items.map((item) => item.id === currentRecordId ? { ...item, job, sourceText: text, sourceUrl, isDemo, aiAnalysis, questions: aiAnalysis?.questions.length ? aiAnalysis.questions : item.questions, updatedAt: now } : item));
     } else {
       const id = createId();
-      const record: SavedAnalysis = { version: 3, id, job, sourceText: text, isDemo, createdAt: now, updatedAt: now, favorite: false, archived: false, deleted: false, tags: [], notes: "", interviewDate: "", interviewStatus: "not_scheduled", applicationStatus: "interested", questions: aiAnalysis?.questions.length ? aiAnalysis.questions : defaultQuestions(job), answers: {}, aiAnalysis };
+      const record: SavedAnalysis = { version: 3, id, job, sourceText: text, sourceUrl, isDemo, createdAt: now, updatedAt: now, favorite: false, archived: false, deleted: false, tags: [], notes: "", interviewDate: "", interviewStatus: "not_scheduled", applicationStatus: "interested", questions: aiAnalysis?.questions.length ? aiAnalysis.questions : defaultQuestions(job), answers: {}, aiAnalysis };
       setRecords((items) => [record, ...items]);
       setCurrentRecordId(id);
     }
@@ -373,8 +390,8 @@ export default function Home() {
 
   const currentRecord = records.find((record) => record.id === currentRecordId);
   const updateRecord = (id: string, changes: Partial<SavedAnalysis>) => setRecords((items) => items.map((item) => item.id === id ? { ...item, ...changes, updatedAt: new Date().toISOString() } : item));
-  const newAnalysis = () => { setText(""); setJob(emptyJob); setAiAnalysis(undefined); setAiError(""); setIsDemo(false); setCompanyConfirmed(false); setCurrentRecordId(""); setImageName(""); setImageUrl(""); setInputMode("text"); go("home"); };
-  const openRecord = (record: SavedAnalysis) => { setJob(record.job); setAiAnalysis(record.aiAnalysis); setAiError(""); setText(record.sourceText); setIsDemo(record.isDemo); setCompanyConfirmed(true); setCurrentRecordId(record.id); go("report"); };
+  const newAnalysis = () => { setText(""); setUrl(""); setSourceUrl(""); setJob(emptyJob); setAiAnalysis(undefined); setAiError(""); setIsDemo(false); setCompanyConfirmed(false); setCurrentRecordId(""); setImageName(""); setImageUrl(""); setInputMode("text"); go("home"); };
+  const openRecord = (record: SavedAnalysis) => { setJob(record.job); setAiAnalysis(record.aiAnalysis); setAiError(""); setText(record.sourceText); setUrl(record.sourceUrl || ""); setSourceUrl(record.sourceUrl || ""); setIsDemo(record.isDemo); setCompanyConfirmed(true); setCurrentRecordId(record.id); go("report"); };
   const duplicateRecord = (record: SavedAnalysis) => { const duplicate = { ...record, version: 3 as const, id: createId(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), favorite: false, archived: false, deleted: false, tags: [...record.tags] }; setRecords((items) => [duplicate, ...items]); openRecord(duplicate); };
 
   const navItems: { key: View; label: string; icon: string }[] = [
@@ -403,8 +420,8 @@ export default function Home() {
 
       <main className="app-main">
         {view === "dashboard" && <DashboardView records={records} onNew={newAnalysis} onOpen={openRecord} onGo={go} />}
-        {view === "home" && <HomeView inputMode={inputMode} setInputMode={setInputMode} text={text} setText={setText} imageName={imageName} imageUrl={imageUrl} fileInput={fileInput} handleImage={handleImage} startReview={startReview} startDemo={startDemo} aiLoading={aiLoading} />}
-        {view === "review" && <ReviewView job={job} setJob={setJob} imageUrl={imageUrl} inputMode={inputMode} onBack={() => go("home")} onNext={confirmCompany} aiAnalysis={aiAnalysis} aiError={aiError} />}
+        {view === "home" && <HomeView inputMode={inputMode} setInputMode={setInputMode} text={text} setText={setText} url={url} setUrl={setUrl} imageName={imageName} imageUrl={imageUrl} fileInput={fileInput} handleImage={handleImage} startReview={startReview} startDemo={startDemo} aiLoading={aiLoading} />}
+        {view === "review" && <ReviewView job={job} setJob={setJob} imageUrl={imageUrl} inputMode={inputMode} onBack={() => go("home")} onNext={confirmCompany} aiAnalysis={aiAnalysis} aiError={aiError} sourceUrl={sourceUrl} />}
         {view === "report" && <ReportView job={job} isDemo={isDemo} tab={tab} setTab={setTab} onQuestions={() => go("questions")} copy={copy} copied={copied} record={currentRecord} onUpdate={updateRecord} onNew={newAnalysis} />}
         {view === "questions" && <QuestionsView job={job} copy={copy} copied={copied} onBack={() => go("report")} record={currentRecord} onUpdate={updateRecord} />}
         {view === "history" && <HistoryView records={records} onOpen={openRecord} onUpdate={updateRecord} onDuplicate={duplicateRecord} onNew={newAnalysis} />}
@@ -431,7 +448,7 @@ function DashboardView({ records, onNew, onOpen, onGo }: { records: SavedAnalysi
   const latest = active[0];
   const unanswered = latest ? latest.questions.filter((question) => !latest.answers[question]).length : 0;
   return <div className="view dashboard-view"><header className="return-header"><div><p className="kicker"><span /> YOUR NEXT STEP</p><h1>続きから、<br />すぐ始める。</h1><p>最後に触った求人と、次にやることをまとめました。</p></div><button className="primary-button" onClick={onNew}>＋ 新しい求人をスキャン</button></header>
-    {latest ? <section className="continue-card"><div className="continue-main"><span className="continue-mark">X</span><div><small>前回の分析を続ける</small><h2>{latest.job.company || "会社名未入力"}</h2><p>{latest.job.position || "職種未入力"} · {latest.job.salary || "給与未記載"}</p></div></div><div className="continue-next"><span>{latest.interviewDate ? `面接 ${latest.interviewDate}` : "次にやること"}</span><b>{unanswered ? `未記録の質問が${unanswered}件あります` : "確認内容を見直せます"}</b><button onClick={() => onOpen(latest)}>続きを開く <strong>→</strong></button></div></section> : <EmptyPanel title="最初の求人票を入れてください" text="貼り付けるか、スマホで撮影して始められます。" action="求人票をスキャン" onAction={onNew} />}
+    {latest ? <section className="continue-card"><div className="continue-main"><span className="continue-mark">X</span><div><small>前回の分析を続ける</small><h2>{latest.job.company || "会社名未入力"}</h2><p>{latest.job.position || "職種未入力"} · {latest.job.salary || "給与未記載"}</p></div></div><div className="continue-next"><span>{latest.interviewDate ? `面接 ${latest.interviewDate}` : "次にやること"}</span><b>{unanswered ? `未記録の質問が${unanswered}件あります` : "確認内容を見直せます"}</b><button onClick={() => onOpen(latest)}>続きを開く <strong>→</strong></button></div></section> : <EmptyPanel title="最初の求人票を入れてください" text="URL・文章を貼り付けるか、スマホで撮影して始められます。" action="求人票をスキャン" onAction={onNew} />}
     <section className="dashboard-stats compact-stats"><div><small>保存した求人</small><b>{active.length}</b></div><div><small>気になる</small><b>{favorites}</b></div><div><small>面接予定</small><b>{interviews.length}</b></div></section>
     <div className="dashboard-grid"><section className="recent-panel"><div className="panel-head"><div><small>RECENT ANALYSES</small><h2>最近の記録</h2></div><button onClick={() => onGo("history")}>すべて見る →</button></div>{active.length ? <div className="recent-list">{active.slice(0, 5).map((record) => <button key={record.id} onClick={() => onOpen(record)}><span className={record.favorite ? "favorite" : ""}>{record.favorite ? "★" : "X"}</span><div><b>{record.job.company || "会社名未入力"}</b><small>{record.job.position || "職種未入力"} · {new Date(record.updatedAt).toLocaleDateString("ja-JP")}</small></div><i>{record.isDemo ? "SAMPLE" : "JOB CHECK"}</i><strong>→</strong></button>)}</div> : <EmptyPanel title="まだ分析履歴がありません" text="求人票を1件追加すると、ここから続きを開けます。" action="最初の求人を分析" onAction={onNew} />}</section>
       <aside className="dashboard-side"><section><div className="panel-head"><div><small>NEXT INTERVIEW</small><h2>次の面接</h2></div><button onClick={() => onGo("interviews")}>管理 →</button></div>{interviews[0] ? <button className="next-interview" onClick={() => onOpen(interviews[0])}><span>{new Date(interviews[0].interviewDate).toLocaleDateString("ja-JP", { month: "short", day: "numeric" })}</span><div><b>{interviews[0].job.company}</b><small>{interviews[0].job.position}</small></div></button> : <p className="quiet-empty">面接日を追加すると、次に準備する求人をここに表示します。</p>}</section><section className="quick-actions"><small>そのほか</small><button onClick={() => onGo("compare")}><span>↔</span><div><b>2つの求人を比較</b><small>保存した記録から選択</small></div></button><button onClick={() => onGo("settings")}><span>⚙</span><div><b>データ管理</b><small>バックアップ、復元、設定</small></div></button></section></aside></div>
@@ -442,17 +459,17 @@ function EmptyPanel({ title, text, action, onAction }: { title: string; text: st
   return <div className="empty-panel"><span>◇</span><h3>{title}</h3><p>{text}</p><button onClick={onAction}>{action} →</button></div>;
 }
 
-function HomeView({ inputMode, setInputMode, text, setText, imageName, imageUrl, fileInput, handleImage, startReview, startDemo, aiLoading }: {
-  inputMode: "text" | "image"; setInputMode: (mode: "text" | "image") => void; text: string; setText: (value: string) => void;
+function HomeView({ inputMode, setInputMode, text, setText, url, setUrl, imageName, imageUrl, fileInput, handleImage, startReview, startDemo, aiLoading }: {
+  inputMode: InputMode; setInputMode: (mode: InputMode) => void; text: string; setText: (value: string) => void; url: string; setUrl: (value: string) => void;
   imageName: string; imageUrl: string; fileInput: React.RefObject<HTMLInputElement | null>; handleImage: (files: FileList | null) => void; startReview: () => void; startDemo: () => void; aiLoading: boolean;
 }) {
-  const ready = inputMode === "text" ? Boolean(text.trim()) : Boolean(imageName);
+  const ready = inputMode === "text" ? Boolean(text.trim()) : inputMode === "url" ? Boolean(url.trim()) : Boolean(imageName);
   return <div className="view home-view simple-home"><header className="scan-intro"><p className="prism-badge"><i /> QWEN AI ANALYSIS</p><h1>求人票を<br /><em>入れてください。</em></h1><p>千問AIが条件を読み取り、見落としやすい点と面接質問を作ります。企業の評価はしません。</p><button className="sample-link" onClick={startDemo}>まずはサンプルを見る →</button></header>
-    <section className="simple-import"><div className="scan-methods"><button className={inputMode === "image" ? "active" : ""} onClick={() => { setInputMode("image"); window.setTimeout(() => fileInput.current?.click(), 0); }}><span>▣</span><div><b>求人票を撮影</b><small>スマホのカメラ・画像</small></div></button><button className={inputMode === "text" ? "active" : ""} onClick={() => setInputMode("text")}><span>▤</span><div><b>内容を貼り付け</b><small>求人サイトの文章をコピー</small></div></button></div>
-      <div className="simple-input-card"><div className="card-heading"><div><small>STEP 1 OF 3</small><h2>{inputMode === "text" ? "求人票の内容を貼り付け" : "求人票の画像を選択"}</h2></div><span className="secure-badge">QWEN 3.8 MAX</span></div>
-        {inputMode === "text" ? <div className="textarea-wrap"><textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="求人票の内容をそのまま貼り付けてください。" /><span>{text.length.toLocaleString()} 文字</span></div> : <button className="image-drop" onClick={() => fileInput.current?.click()}><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" capture="environment" onChange={(event) => handleImage(event.target.files)} />{imageUrl ? <img src={imageUrl} alt="選択した求人票" /> : <span className="camera-icon">▣</span>}<strong>{imageName || "求人票を撮影・画像から選択"}</strong><small>{imageName ? "タップして別の画像に変更" : "PNG / JPG / WEBP"}</small></button>}
+    <section className="simple-import"><div className="scan-methods"><button className={inputMode === "url" ? "active" : ""} onClick={() => setInputMode("url")}><span>↗</span><div><b>URLを貼り付け</b><small>求人ページをAIが確認</small></div></button><button className={inputMode === "image" ? "active" : ""} onClick={() => { setInputMode("image"); window.setTimeout(() => fileInput.current?.click(), 0); }}><span>▣</span><div><b>求人票を撮影</b><small>スマホのカメラ・画像</small></div></button><button className={inputMode === "text" ? "active" : ""} onClick={() => setInputMode("text")}><span>▤</span><div><b>内容を貼り付け</b><small>求人サイトの文章をコピー</small></div></button></div>
+      <div className="simple-input-card"><div className="card-heading"><div><small>STEP 1 OF 3</small><h2>{inputMode === "text" ? "求人票の内容を貼り付け" : inputMode === "url" ? "求人ページのURLを貼り付け" : "求人票の画像を選択"}</h2></div><span className="secure-badge">QWEN 3.8 MAX</span></div>
+        {inputMode === "text" ? <div className="textarea-wrap"><textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="求人票の内容をそのまま貼り付けてください。" /><span>{text.length.toLocaleString()} 文字</span></div> : inputMode === "url" ? <div className="url-input-wrap"><span>URL</span><input type="url" inputMode="url" value={url} onChange={(event) => setUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && ready && !aiLoading) startReview(); }} placeholder="https://example.com/jobs/123" autoCapitalize="none" autoCorrect="off" /><small>求人詳細が表示されるページのURLを入力してください。ログインが必要なページは読み取れない場合があります。</small></div> : <button className="image-drop" onClick={() => fileInput.current?.click()}><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" capture="environment" onChange={(event) => handleImage(event.target.files)} />{imageUrl ? <img src={imageUrl} alt="選択した求人票" /> : <span className="camera-icon">▣</span>}<strong>{imageName || "求人票を撮影・画像から選択"}</strong><small>{imageName ? "タップして別の画像に変更" : "PNG / JPG / WEBP"}</small></button>}
         <div className="ai-privacy-note"><b>AI解析について</b><span>入力した求人票は解析のためAlibaba Cloud Model Studioへ送信されます。氏名・住所など不要な個人情報は含めないでください。</span></div>
-        <button className={`primary-button scan-submit ${aiLoading ? "is-loading" : ""}`} disabled={!ready || aiLoading} onClick={startReview}>{aiLoading ? <><i className="loading-dot" />千問AIが解析中…</> : <>{inputMode === "text" ? "AIで求人票を解析する" : "AIで画像を読み取る"}<span>→</span></>}</button></div><div className="simple-promise"><span>1</span><p><b>AIの抽出結果を確認</b><small>間違いがあればその場で修正</small></p><i>→</i><span>2</span><p><b>すぐ質問が完成</b><small>面接でそのまま使えます</small></p></div>
+        <button className={`primary-button scan-submit ${aiLoading ? "is-loading" : ""}`} disabled={!ready || aiLoading} onClick={startReview}>{aiLoading ? <><i className="loading-dot" />{inputMode === "url" ? "ページを取得して解析中…" : "千問AIが解析中…"}</> : <>{inputMode === "text" ? "AIで求人票を解析する" : inputMode === "url" ? "URLからAI解析する" : "AIで画像を読み取る"}<span>→</span></>}</button></div><div className="simple-promise"><span>1</span><p><b>AIの抽出結果を確認</b><small>間違いがあればその場で修正</small></p><i>→</i><span>2</span><p><b>すぐ質問が完成</b><small>面接でそのまま使えます</small></p></div>
     </section>
   </div>;
 }
@@ -461,13 +478,13 @@ function Progress({ current }: { current: number }) {
   return <div className="progress simple-progress" aria-label={`3ステップ中${current}ステップ目`}>{["求人票", "確認", "結果"].map((label, index) => <div key={label} className={index + 1 <= current ? "done" : ""}><span>{index + 1 < current ? "✓" : index + 1}</span><b>{label}</b></div>)}</div>;
 }
 
-function ReviewView({ job, setJob, imageUrl, inputMode, onBack, onNext, aiAnalysis, aiError }: { job: JobData; setJob: (job: JobData) => void; imageUrl: string; inputMode: "text" | "image"; onBack: () => void; onNext: () => void; aiAnalysis?: AiAnalysis; aiError: string }) {
+function ReviewView({ job, setJob, imageUrl, inputMode, onBack, onNext, aiAnalysis, aiError, sourceUrl }: { job: JobData; setJob: (job: JobData) => void; imageUrl: string; inputMode: InputMode; onBack: () => void; onNext: () => void; aiAnalysis?: AiAnalysis; aiError: string; sourceUrl: string }) {
   const keyFields: { key: keyof Omit<JobData, "claims">; label: string; placeholder: string; required?: boolean }[] = [{ key: "company", label: "会社名", placeholder: "株式会社○○", required: true }, { key: "salary", label: "給与", placeholder: "例：月給30万円〜" }, { key: "fixedOvertime", label: "固定残業代", placeholder: "記載がなければ空欄" }, { key: "holidays", label: "年間休日", placeholder: "例：年間休日120日" }];
   const detailFields: { key: keyof Omit<JobData, "claims">; label: string; placeholder: string }[] = [{ key: "position", label: "職種", placeholder: "例：営業職" }, { key: "workingHours", label: "勤務時間", placeholder: "例：9:00〜18:00" }, { key: "location", label: "勤務地", placeholder: "記載なし" }, { key: "employment", label: "雇用形態", placeholder: "例：正社員" }, { key: "benefits", label: "福利厚生", placeholder: "記載なし" }, { key: "description", label: "仕事内容", placeholder: "記載なし" }];
   const update = (key: keyof Omit<JobData, "claims">, value: string) => setJob({ ...job, [key]: value });
   const recognized = keyFields.filter((field) => Boolean(job[field.key])).length;
   return <div className="view guided-review"><Progress current={2} /><header className="view-header compact-header"><div><p className="kicker"><span /> CHECK ONLY WHAT MATTERS</p><h1>重要なところだけ、<br />確認してください。</h1><p>{recognized} / 4項目を確認できました。分からない項目は空欄のまま進めます。</p></div></header>
-    {aiAnalysis ? <div className="ai-result success"><span>AI</span><div><b>千問 3.8 Maxで解析しました</b><small>{aiAnalysis.summary || `求人票から${recognized}件の重要項目を抽出しました。`} · 抽出確度 {aiAnalysis.confidence}%</small></div></div> : aiError ? <div className="ai-result error"><span>!</span><div><b>AI解析を完了できませんでした</b><small>{aiError} 手入力してレポートを作成できます。</small></div></div> : null}
+    {aiAnalysis ? <div className="ai-result success"><span>AI</span><div><b>千問 3.8 Maxで解析しました</b><small>{aiAnalysis.summary || `求人票から${recognized}件の重要項目を抽出しました。`} · 抽出確度 {aiAnalysis.confidence}%</small>{sourceUrl && <a href={sourceUrl} target="_blank" rel="noreferrer">取得した求人ページを開く ↗</a>}</div></div> : aiError ? <div className="ai-result error"><span>!</span><div><b>AI解析を完了できませんでした</b><small>{aiError} 手入力してレポートを作成できます。</small></div></div> : null}
     <div className={`review-layout ${inputMode === "image" ? "with-image" : ""}`}>{inputMode === "image" && <aside className="source-preview">{imageUrl ? <img src={imageUrl} alt="求人票原画像" /> : <div>画像なし</div>}<span>入力時に画像を見ながら確認できます</span></aside>}<section className="form-card guided-form"><div className="key-field-list">{keyFields.map((field) => <label key={field.key} className={!job[field.key] ? "needs-input" : "recognized-field"}><span><i>{job[field.key] ? "✓" : "!"}</i>{field.label}{field.required && <b>必須</b>}</span><input value={String(job[field.key])} onChange={(event) => update(field.key, event.target.value)} placeholder={field.placeholder} /><small>{job[field.key] ? "確認できました" : field.required ? "レポート作成に必要です" : "分からなければ空欄でOK"}</small></label>)}</div><details className="advanced-fields"><summary>その他の内容を確認する <span>＋</span></summary><div className="form-grid">{detailFields.map((field) => <label key={field.key}><span>{field.label}</span><input value={String(job[field.key])} onChange={(event) => update(field.key, event.target.value)} placeholder={field.placeholder} /></label>)}</div><label className="claims-input"><span>求人票の表現</span><input value={job.claims.join("、")} onChange={(event) => setJob({ ...job, claims: event.target.value.split(/[,、]/).map((value) => value.trim()).filter(Boolean) })} placeholder="例：残業少なめ、長く働ける" /></label></details><div className="form-actions"><button className="secondary-button" onClick={onBack}>← 戻る</button><button className="primary-button" disabled={!job.company} onClick={onNext}>この内容で結果を見る <span>→</span></button></div></section></div>
   </div>;
 }
@@ -478,7 +495,7 @@ function ReportView({ job, isDemo, tab, setTab, onQuestions, copy, copied, recor
   const questionReason = (question: string, index: number) => record?.aiAnalysis?.insights.find((insight) => insight.question === question)?.reason || (index === 0 && job.fixedOvertime ? "固定残業代の記載があるため" : index === 1 ? "求人票だけでは部署単位の実態が分からないため" : "入社後のミスマッチを減らすため");
   const hasAi = Boolean(record?.aiAnalysis);
   return <div className="view report-view"><Progress current={3} /><div className="report-company"><div><span className="report-mark">X</span><div><small>YOUR ACTION REPORT</small><h1>{job.company || "企業名未入力"}</h1><p>{job.position || "職種未入力"} · {job.employment || "雇用形態未入力"}</p></div></div><div className="report-company-actions"><span className={isDemo ? "coverage demo" : "coverage"}>{isDemo ? "架空サンプル" : "求人票チェック"}</span>{record && <button className={record.favorite ? "fav active" : "fav"} onClick={() => onUpdate(record.id, { favorite: !record.favorite })}>{record.favorite ? "★ 気になる" : "☆ 気になる"}</button>}</div></div>
-    {record && <div className="record-toolbar"><span><i /> この端末に自動保存済み</span><div><button onClick={() => copy(recordText(record))}>概要をコピー</button><button onClick={() => downloadText(`job-xray-${record.job.company || "report"}.txt`, recordText(record))}>テキスト書き出し</button><button onClick={() => window.print()}>印刷 / PDF</button><button onClick={onNew}>＋ 新規分析</button></div></div>}
+    {record && <div className="record-toolbar"><span><i /> この端末に自動保存済み</span><div>{record.sourceUrl && <button onClick={() => window.open(record.sourceUrl, "_blank", "noopener,noreferrer")}>元の求人 ↗</button>}<button onClick={() => copy(recordText(record))}>概要をコピー</button><button onClick={() => downloadText(`job-xray-${record.job.company || "report"}.txt`, recordText(record))}>テキスト書き出し</button><button onClick={() => window.print()}>印刷 / PDF</button><button onClick={onNew}>＋ 新規分析</button></div></div>}
     <div className={isDemo ? "capability-notice demo" : hasAi ? "capability-notice ai" : "capability-notice"}><span>{isDemo ? "SAMPLE" : hasAi ? "QWEN AI" : "現在の確認範囲"}</span><div><b>{isDemo ? "公開データの表示例を使用しています" : hasAi ? "千問AIが求人票を整理しました" : "求人票の記載だけを確認しました"}</b><small>{isDemo ? "企業・数値はすべて架空です。" : hasAi ? `${record?.aiAnalysis?.summary || "条件と確認ポイントを抽出しました。"} 公開企業データとの照合はまだ行っていません。` : "企業検索と公開データ取得は未接続です。取得できない状態でも求人票チェックは続けられます。"}</small></div></div>
     <section className="action-first"><div className="action-first-head"><div><small>まず、ここだけ見ればOK</small><h2>面接前に確認したい3つ</h2></div><button onClick={onQuestions}>編集・回答を記録 →</button></div><div className="action-question-list">{questions.map((question, index) => <article key={question}><span>0{index + 1}</span><div><b>{question}</b><small>{questionReason(question, index)}</small></div><button aria-label="質問をコピー" onClick={() => copy(question)}>{copied === question ? "✓" : "コピー"}</button></article>)}</div><button className="primary-button action-record" onClick={onQuestions}>面接の回答を記録する <span>→</span></button></section>
     <div className="report-summary simple-summary"><div><small>確認カード</small><b>{checks.length}</b><span>詳細を下に整理</span></div><div><small>公開データ</small><b>{isDemo ? "DEMO" : "未取得"}</b><span>{isDemo ? "架空の表示例" : "求人票のみで確認"}</span></div><div className="summary-question"><small>質問</small><b>{questions.length}</b><span>編集・コピーできます</span><button onClick={onQuestions}>質問を見る →</button></div></div>

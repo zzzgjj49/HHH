@@ -56,9 +56,17 @@ test("keeps the Qwen key on the server and provides an AI fallback", async () =>
   assert.match(page, /fetch\("\/api\/analyze"/);
   assert.match(page, /parseJob\(text\)/);
   assert.match(page, /QWEN 3\.8 MAX/);
+  assert.match(page, /URLを貼り付け/);
+  assert.match(page, /URLからAI解析する/);
   assert.match(route, /process\.env\.DASHSCOPE_API_KEY/);
   assert.match(route, /qwen3\.8-max/);
   assert.match(route, /response_format/);
+  assert.match(route, /fetchJobPage/);
+  assert.match(route, /isPrivateHostname/);
+  assert.match(route, /redirect: "manual"/);
+  assert.match(route, /MAX_PAGE_BYTES/);
+  assert.match(route, /sourceUrl/);
+  assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
   assert.doesNotMatch(page, /DASHSCOPE_API_KEY|sk-ws-/);
   assert.doesNotMatch(route, /sk-ws-/);
   assert.doesNotMatch(exampleEnv, /sk-ws-/);
