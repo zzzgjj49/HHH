@@ -47,6 +47,13 @@ test("ships the evidence-first award flow", async () => {
   assert.doesNotMatch(companyRoute, /DTcLxzo1lZaUYaQPVdSRxdS4MzlXNCs4/);
 });
 
+test("opens the image picker only from the upload area", async () => {
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /onClick=\{\(\) => setInputMode\("image"\)\}/);
+  assert.match(page, /className="image-drop" onClick=\{\(\) => fileInput\.current\?\.click\(\)\}/);
+  assert.doesNotMatch(page, /setInputMode\("image"\); window\.setTimeout/);
+});
+
 test("company lookup fails safely when the official token is unavailable", async () => {
   const response = await request("/api/company?name=%E6%A0%AA%E5%BC%8F%E4%BC%9A%E7%A4%BE%E3%83%86%E3%82%B9%E3%83%88");
   assert.equal(response.status, 200);
