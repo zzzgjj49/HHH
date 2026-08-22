@@ -112,6 +112,8 @@ test("keeps the AI key on the server and provides an AI fallback", async () => {
   assert.match(route, /forced_search: true/);
   assert.match(route, /search_strategy: "turbo"/);
   assert.match(route, /REQUEST_BUDGET_MS/);
+  assert.match(route, /fallbackAnalysis/);
+  assert.match(route, /Returning a limited report after research timeout/);
   assert.match(route, /verifyResearchLinks/);
   assert.match(route, /research\.findings/);
   assert.match(page, /go\("report"\)/);

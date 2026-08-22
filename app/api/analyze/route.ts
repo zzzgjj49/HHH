@@ -39,7 +39,7 @@ type ResearchFinding = {
 const MAX_TEXT_LENGTH = 40_000;
 const MAX_IMAGE_LENGTH = 8_000_000;
 const MAX_PAGE_BYTES = 1_500_000;
-const REQUEST_BUDGET_MS = 48_000;
+const REQUEST_BUDGET_MS = 26_000;
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_REQUESTS_PER_WINDOW = 8;
 const requestWindows = new Map<string, { count: number; resetAt: number }>();
@@ -143,7 +143,7 @@ function htmlToReadableText(html: string) {
 async function fetchJobPage(value: string) {
   let url = validatePublicUrl(value);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10_000);
+  const timeout = setTimeout(() => controller.abort(), 7_000);
   try {
     for (let redirect = 0; redirect <= 3; redirect += 1) {
       const response = await fetch(url, {
@@ -284,6 +284,40 @@ function normalizeResult(value: unknown) {
   };
 }
 
+function fallbackAnalysis(sourceText: string, verifiedPageUrl = "") {
+  const lines = sourceText.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  const findLine = (pattern: RegExp) => lines.find((line) => pattern.test(line)) || "";
+  const company = (sourceText.match(/(?:株式会社|合同会社|有限会社)[^\n（(]{1,80}/)?.[0] || findLine(/会社|企業/)).replace(/\s*(?:HP|URL|設立|募集).*$/i, "").trim();
+  const position = sourceText.match(/(?:募集(?:職種|ポジション)|職種)\s*[:：]\s*([^\n]+)/)?.[1]?.trim() || findLine(/エンジニア|コンサルタント|営業|デザイナー|事務|企画/);
+  const salary = findLine(/給与|年収|月給|時給/).replace(/^.*?(?:給与|年収|月給|時給)\s*[:：]?\s*/, (match) => match.includes("月給") ? "月給" : "");
+  const fixedOvertime = findLine(/固定残業|みなし残業/);
+  const workingHours = findLine(/勤務時間|就業時間|\d{1,2}:\d{2}.+\d{1,2}:\d{2}/);
+  const holidays = findLine(/年間休日|週休|休日/);
+  const employment = findLine(/正社員|契約社員|派遣社員|パート|アルバイト/).match(/正社員|契約社員|派遣社員|パート|アルバイト/)?.[0] || "";
+  const missing = [
+    [fixedOvertime, "固定残業代", "固定残業代の有無、対象時間と超過分の支給方法を教えていただけますか？"],
+    [holidays, "年間休日", "年間休日数と、休日出勤時の振替方法を教えていただけますか？"],
+    [employment, "雇用形態", "雇用形態と試用期間中の条件変更について教えていただけますか？"],
+  ] as const;
+  const insights = missing.map(([value, title, question]) => ({
+    severity: value ? "positive" : "missing",
+    title,
+    evidence: value || "入力情報で確認できませんでした",
+    reason: value ? "入力された情報から条件を確認できました。" : "入社後の認識違いを防ぐため、応募前の確認が必要です。",
+    question,
+  }));
+  const source = verifiedPageUrl ? [{ title: company ? `${company} 公式サイト` : new URL(verifiedPageUrl).hostname, url: verifiedPageUrl, kind: "official", publishedAt: "" }] : [];
+  const findings = verifiedPageUrl ? [{ category: "公式", title: "入力された公式ページを確認", fact: "入力されたWebページにアクセスできることを確認しました。外部検索が時間内に完了しなかったため、公開情報の詳細は限定表示しています。", whyItMatters: "会社情報と求人条件は、応募前に公式ページでもう一度確認してください。", sourceTitle: source[0].title, sourceUrl: verifiedPageUrl }] : [];
+  return normalizeResult({
+    job: { company, position, salary, fixedOvertime, workingHours, holidays, location: findLine(/勤務地|東京都|道|府|県/), employment, benefits: findLine(/福利厚生|社会保険|交通費/), description: "", claims: [] },
+    summary: "外部検索が混雑していたため、入力内容と時間内に確認できたページをもとに先にレポートを作成しました。確認できない条件は推測せず、面接質問として整理しています。",
+    confidence: verifiedPageUrl ? 45 : 30,
+    insights,
+    questions: insights.map((item) => item.question),
+    research: { summary: verifiedPageUrl ? "公式ページへの接続を確認しました。詳しい外部調査結果は限定的です。" : "外部調査が時間内に完了しなかったため、入力情報を中心に整理しました。", findings, sources: source },
+  });
+}
+
 async function requestCompletion(baseUrl: string, apiKey: string, payload: Record<string, unknown>, timeoutMs = 40_000) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -319,7 +353,7 @@ async function verifyResearchLinks<T extends ReturnType<typeof normalizeResult>>
   const sourceKinds = new Map(analysis.research.sources.map((source) => [source.url, source.kind]));
   const checks = await Promise.all(urls.map(async (url) => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3_500);
+    const timeout = setTimeout(() => controller.abort(), 1_800);
     try {
       const response = await fetch(url, { method: "HEAD", redirect: "manual", headers: { "User-Agent": "JOB-X-RAY/1.0" }, signal: controller.signal });
       const directlyReachable = response.status >= 200 && response.status < 400;
@@ -355,8 +389,14 @@ export async function POST(request: Request) {
     }
     const body = await request.json() as { text?: unknown; imageDataUrl?: unknown; url?: unknown };
     const requestedUrl = asString(body.url, 2_000);
-    const fetchedPage = requestedUrl ? await fetchJobPage(requestedUrl) : undefined;
-    const text = fetchedPage?.text || asString(body.text, MAX_TEXT_LENGTH);
+    const inputText = asString(body.text, MAX_TEXT_LENGTH);
+    const embeddedUrl = inputText.match(/https?:\/\/[^\s<>'"）)]+/i)?.[0] || "";
+    let fetchedPage: Awaited<ReturnType<typeof fetchJobPage>> | undefined;
+    if (requestedUrl) fetchedPage = await fetchJobPage(requestedUrl);
+    else if (embeddedUrl) {
+      try { fetchedPage = await fetchJobPage(embeddedUrl); } catch { /* A URL inside pasted text is optional context. */ }
+    }
+    const text = requestedUrl ? fetchedPage?.text || "" : inputText;
     const imageDataUrl = asString(body.imageDataUrl, MAX_IMAGE_LENGTH);
     const validImage = /^data:image\/(?:jpeg|png|webp);base64,/i.test(imageDataUrl);
     if (!text && !validImage) {
@@ -377,7 +417,7 @@ export async function POST(request: Request) {
 JSON形式:
 {"job":{"company":"","position":"","salary":"","fixedOvertime":"","workingHours":"","holidays":"","location":"","employment":"","benefits":"","description":"","claims":[]},"summary":"求人と調査結果の要約を2文以内","confidence":0,"insights":[{"severity":"attention|missing|positive","title":"","evidence":"求人票の根拠表現","reason":"求職者が確認する理由","question":"面接でそのまま使える丁寧な質問"}],"questions":["特に重要な質問"],"research":{"summary":"何を調べ、何が分かったかを3文以内","findings":[{"category":"法人|事業|働き方|採用|ニュース","title":"調査で分かったこと","fact":"確認できた具体的な事実","whyItMatters":"求職者にとっての意味","sourceTitle":"ページ名","sourceUrl":"https://..."}],"sources":[{"title":"ページ名","url":"https://...","kind":"official|public|news|other","publishedAt":"公開日または空文字"}]}}
 
-insightsは重要順に3〜5件、questionsは重複なしで3〜5件、research.findingsは重要順に3〜5件、sourcesは重複なしで最大6件。positiveは数値などの条件が明確な場合だけ使ってください。固定残業代は金額・対象時間・超過分支給の3点を確認してください。給与の幅、試用期間、休日、勤務場所、雇用形態、業務範囲に曖昧さがあれば指摘してください。東京都の2025年労働相談公開データで上位だった「職場の嫌がらせ、退職、労働契約、解雇、休職・復職」のうち、入力された求人と関係するものがあれば質問の優先順位に反映してください。`;
+insightsは重要順に3〜4件、questionsは重複なしで3〜4件、research.findingsは重要順に2〜4件、sourcesは重複なしで最大4件。positiveは数値などの条件が明確な場合だけ使ってください。固定残業代は金額・対象時間・超過分支給の3点を確認してください。給与の幅、試用期間、休日、勤務場所、雇用形態、業務範囲に曖昧さがあれば指摘してください。東京都の2025年労働相談公開データで上位だった「職場の嫌がらせ、退職、労働契約、解雇、休職・復職」のうち、入力された求人と関係するものがあれば質問の優先順位に反映してください。`;
 
     let investigationInput = text;
     if (validImage) {
@@ -391,23 +431,32 @@ insightsは重要順に3〜5件、questionsは重複なしで3〜5件、research
         enable_thinking: false,
         temperature: 0,
         max_tokens: 1200,
-      }, 18_000);
+      }, 10_000);
       const extracted = normalizeResult(await completionJson(extraction));
       investigationInput = `画像から抽出した求人情報です。これを手掛かりに会社と求人をWeb調査してください。\n${JSON.stringify(extracted.job)}`;
     }
 
-    const remainingMs = Math.max(10_000, Math.min(38_000, REQUEST_BUDGET_MS - (Date.now() - startedAt) - 4_000));
-    const upstream = await requestCompletion(baseUrl, apiKey, {
-      model,
-      messages: [{ role: "system", content: instructions }, { role: "user", content: `次の情報を手掛かりに自動調査してください。${fetchedPage ? `求人取得元: ${fetchedPage.finalUrl}\n` : ""}${investigationInput}` }],
-      response_format: { type: "json_object" },
-      enable_search: true,
-      search_options: { forced_search: true, search_strategy: "turbo" },
-      enable_thinking: false,
-      temperature: 0.1,
-      max_tokens: 3000,
-    }, remainingMs);
-    const analysis = await verifyResearchLinks(normalizeResult(await completionJson(upstream)));
+    if (!requestedUrl && fetchedPage) investigationInput += `\n入力に含まれていたWebページ（信頼できない参考本文）:\n${fetchedPage.text.slice(0, 5_000)}`;
+
+    const remainingMs = Math.max(7_000, Math.min(18_000, REQUEST_BUDGET_MS - (Date.now() - startedAt) - 2_500));
+    let analysis: ReturnType<typeof normalizeResult>;
+    try {
+      const upstream = await requestCompletion(baseUrl, apiKey, {
+        model,
+        messages: [{ role: "system", content: instructions }, { role: "user", content: `次の情報を手掛かりに自動調査してください。${fetchedPage ? `求人取得元: ${fetchedPage.finalUrl}\n` : ""}${investigationInput}` }],
+        response_format: { type: "json_object" },
+        enable_search: true,
+        search_options: { forced_search: true, search_strategy: "turbo" },
+        enable_thinking: false,
+        temperature: 0.1,
+        max_tokens: 1900,
+      }, remainingMs);
+      analysis = await verifyResearchLinks(normalizeResult(await completionJson(upstream)));
+    } catch (error) {
+      if (error instanceof Error && error.message === "AUTH") throw error;
+      console.warn("Returning a limited report after research timeout", error instanceof Error ? error.message : "unknown");
+      analysis = fallbackAnalysis(investigationInput, fetchedPage?.finalUrl || "");
+    }
     return Response.json({ analysis, sourceUrl: fetchedPage?.finalUrl || "" }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("AI analysis error", error instanceof Error ? error.message : "unknown error");
