@@ -248,7 +248,7 @@ export async function POST(request: Request) {
 JSON形式:
 {"job":{"company":"","position":"","salary":"","fixedOvertime":"","workingHours":"","holidays":"","location":"","employment":"","benefits":"","description":"","claims":[]},"summary":"求人の特徴を2文以内","confidence":0,"insights":[{"severity":"attention|missing|positive","title":"","evidence":"求人票の根拠表現","reason":"求職者が確認する理由","question":"面接でそのまま使える丁寧な質問"}],"questions":["特に重要な質問"]}
 
-insightsは重要順に3〜6件、questionsは重複なしで3〜6件。positiveは数値などの条件が明確な場合だけ使ってください。固定残業代は金額・対象時間・超過分支給の3点を確認してください。給与の幅、試用期間、休日、勤務場所、雇用形態、業務範囲に曖昧さがあれば指摘してください。`;
+insightsは重要順に3〜6件、questionsは重複なしで3〜6件。positiveは数値などの条件が明確な場合だけ使ってください。固定残業代は金額・対象時間・超過分支給の3点を確認してください。給与の幅、試用期間、休日、勤務場所、雇用形態、業務範囲に曖昧さがあれば指摘してください。東京都の2025年労働相談公開データで上位だった「職場の嫌がらせ、退職、労働契約、解雇、休職・復職」のうち、入力された求人と関係するものがあれば質問の優先順位に反映してください。`;
     const userContent: string | Array<Record<string, unknown>> = validImage
       ? [
           { type: "image_url", image_url: { url: imageDataUrl } },

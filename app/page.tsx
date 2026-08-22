@@ -8,6 +8,28 @@ type ReportTab = "checks" | "public" | "time";
 type Tone = "green" | "yellow" | "gray";
 type InputMode = "text" | "image" | "url";
 
+type PublicMetric = {
+  key: string;
+  label: string;
+  value: string;
+  year: string;
+  scope: string;
+  source: string;
+  sourceUrl: string;
+  retrievedAt: string;
+  status: "published" | "unpublished";
+};
+
+type CompanyMatch = {
+  corporateNumber: string;
+  name: string;
+  location: string;
+  status: string;
+  updateDate: string;
+  sourceUrl: string;
+  metrics: PublicMetric[];
+};
+
 type AiInsight = {
   severity: "attention" | "missing" | "positive";
   title: string;
@@ -58,6 +80,8 @@ type SavedAnalysis = {
   questions: string[];
   answers: Record<string, string>;
   aiAnalysis?: AiAnalysis;
+  companyMatch?: CompanyMatch;
+  publicMetrics?: PublicMetric[];
 };
 
 const STORAGE_KEY = "job-xray-analyses-v3";
@@ -94,11 +118,36 @@ const demoJob: JobData = {
   claims: ["残業少なめ", "有給を取得しやすい", "長く働ける環境"],
 };
 
+const demoMetrics: PublicMetric[] = [
+  { key: "overtime", label: "月平均所定外労働時間", value: "28.6時間", year: "2025年度", scope: "会社全体", source: "しょくばらぼ", sourceUrl: "https://shokuba.mhlw.go.jp/", retrievedAt: "2026-08-22", status: "published" },
+  { key: "paid_leave", label: "有給休暇取得率", value: "78%", year: "2025年度", scope: "会社全体", source: "しょくばらぼ", sourceUrl: "https://shokuba.mhlw.go.jp/", retrievedAt: "2026-08-22", status: "published" },
+  { key: "tenure", label: "平均継続勤務年数", value: "7.2年", year: "2025年度", scope: "会社全体", source: "しょくばらぼ", sourceUrl: "https://shokuba.mhlw.go.jp/", retrievedAt: "2026-08-22", status: "published" },
+  { key: "female_manager", label: "女性管理職比率", value: "未公開", year: "—", scope: "会社全体", source: "しょくばらぼ", sourceUrl: "https://shokuba.mhlw.go.jp/", retrievedAt: "2026-08-22", status: "unpublished" },
+];
+
+const demoCompanyMatch: CompanyMatch = {
+  corporateNumber: "0000000000000",
+  name: "株式会社ノースター（架空）",
+  location: "東京都渋谷区",
+  status: "表示サンプル",
+  updateDate: "2026-08-22",
+  sourceUrl: "https://info.gbiz.go.jp/",
+  metrics: demoMetrics,
+};
+
+const tokyoSignals = [
+  { rank: "01", label: "職場の嫌がらせ", count: "12,759項目", question: "職場で困ったときの相談窓口と、対応の流れを教えてください。" },
+  { rank: "02", label: "退職", count: "9,371項目", question: "このポジションの直近の退職理由で多いものを教えてください。" },
+  { rank: "03", label: "労働契約", count: "7,653項目", question: "試用期間中と本採用後で、労働条件に違いはありますか？" },
+  { rank: "04", label: "解雇", count: "5,436項目", question: "契約更新や試用期間の判断基準は、書面で確認できますか？" },
+  { rank: "05", label: "休職・復職", count: "5,045項目", question: "休職制度と復職支援の利用条件を教えてください。" },
+];
+
 const sourceItems = [
-  { name: "しょくばらぼ", owner: "厚生労働省", about: "残業時間、有給休暇、定着率などの職場情報" },
-  { name: "GビズINFO", owner: "経済産業省", about: "法人番号、所在地などの法人基本情報" },
-  { name: "労働局公表情報", owner: "都道府県労働局", about: "労働関係法令に基づき公表される情報" },
-  { name: "求人票", owner: "ユーザー入力", about: "企業が記載した給与、勤務条件、仕事内容" },
+  { name: "しょくばらぼ", owner: "厚生労働省", about: "残業時間、勤続年数、育児休業などの職場情報", url: "https://shokuba.mhlw.go.jp/" },
+  { name: "GビズINFO", owner: "経済産業省", about: "法人番号、正式名称、本社所在地と職場情報の結合", url: "https://info.gbiz.go.jp/" },
+  { name: "東京都の労働相談の状況", owner: "東京都産業労働局", about: "都内の労働相談テーマと件数を、確認質問の優先順位に活用", url: "https://www.sangyo-rodo.metro.tokyo.lg.jp/data/koyou/soudan/r7" },
+  { name: "求人票", owner: "ユーザー入力", about: "企業が記載した給与、勤務条件、仕事内容。AIは抽出と質問作成に限定", url: "" },
 ];
 
 const applicationLabels: Record<SavedAnalysis["applicationStatus"], string> = {
@@ -164,6 +213,41 @@ function normalizeSourceUrl(value: unknown) {
   } catch { return ""; }
 }
 
+function normalizePublicMetrics(value: unknown): PublicMetric[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const raw = item as Partial<PublicMetric>;
+    if (typeof raw.label !== "string" || typeof raw.value !== "string") return [];
+    return [{
+      key: typeof raw.key === "string" ? raw.key : raw.label,
+      label: raw.label,
+      value: raw.value,
+      year: typeof raw.year === "string" ? raw.year : "年度不明",
+      scope: typeof raw.scope === "string" ? raw.scope : "法人全体",
+      source: typeof raw.source === "string" ? raw.source : "GビズINFO",
+      sourceUrl: normalizeSourceUrl(raw.sourceUrl) || "https://info.gbiz.go.jp/",
+      retrievedAt: typeof raw.retrievedAt === "string" ? raw.retrievedAt : "",
+      status: raw.status === "unpublished" ? "unpublished" : "published",
+    }];
+  });
+}
+
+function normalizeCompanyMatch(value: unknown): CompanyMatch | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Partial<CompanyMatch>;
+  if (typeof raw.corporateNumber !== "string" || typeof raw.name !== "string") return undefined;
+  return {
+    corporateNumber: raw.corporateNumber,
+    name: raw.name,
+    location: typeof raw.location === "string" ? raw.location : "",
+    status: typeof raw.status === "string" ? raw.status : "",
+    updateDate: typeof raw.updateDate === "string" ? raw.updateDate : "",
+    sourceUrl: normalizeSourceUrl(raw.sourceUrl) || `https://info.gbiz.go.jp/hojin/ichiran?hojinBango=${encodeURIComponent(raw.corporateNumber)}`,
+    metrics: normalizePublicMetrics(raw.metrics),
+  };
+}
+
 function normalizeRecords(value: unknown): SavedAnalysis[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item, index) => {
@@ -199,6 +283,8 @@ function normalizeRecords(value: unknown): SavedAnalysis[] {
       questions: questions.length ? questions : defaultQuestions(job),
       answers,
       aiAnalysis,
+      companyMatch: normalizeCompanyMatch(raw.companyMatch),
+      publicMetrics: normalizePublicMetrics(raw.publicMetrics),
     }];
   });
 }
@@ -266,6 +352,8 @@ function recordText(record: SavedAnalysis) {
     `福利厚生: ${record.job.benefits || "未記載"}`,
     `仕事内容: ${record.job.description || "未記載"}`,
     ...(record.sourceUrl ? [`求人URL: ${record.sourceUrl}`] : []),
+    ...(record.companyMatch ? [`確認法人: ${record.companyMatch.name}`, `法人番号: ${record.companyMatch.corporateNumber}`, `本社所在地: ${record.companyMatch.location || "未公開"}`] : ["確認法人: 未照合"]),
+    ...(record.publicMetrics?.length ? ["", "公開データ", ...record.publicMetrics.map((metric) => `${metric.label}: ${metric.value} / ${metric.year} / ${metric.source}`)] : []),
     "",
     "面接で確認すること",
     ...record.questions.map((question, index) => `${index + 1}. ${question}`),
@@ -289,6 +377,8 @@ export default function Home() {
   const [job, setJob] = useState<JobData>(emptyJob);
   const [isDemo, setIsDemo] = useState(false);
   const [companyConfirmed, setCompanyConfirmed] = useState(false);
+  const [companyMatch, setCompanyMatch] = useState<CompanyMatch>();
+  const [publicMetrics, setPublicMetrics] = useState<PublicMetric[]>([]);
   const [copied, setCopied] = useState("");
   const [records, setRecords] = useState<SavedAnalysis[]>([]);
   const [currentRecordId, setCurrentRecordId] = useState("");
@@ -340,6 +430,8 @@ export default function Home() {
     setAiError("");
     setSourceUrl("");
     setIsDemo(false);
+    setCompanyMatch(undefined);
+    setPublicMetrics([]);
     try {
       const imageDataUrl = inputMode === "image" ? await blobUrlToDataUrl(imageUrl) : undefined;
       const requestBody = inputMode === "image" ? { imageDataUrl } : inputMode === "url" ? { url } : { text };
@@ -363,7 +455,7 @@ export default function Home() {
       go("review");
     }
   };
-  const startDemo = () => { setText(demoText); setUrl(""); setSourceUrl(""); setJob(demoJob); setAiAnalysis(undefined); setAiError(""); setIsDemo(true); setCompanyConfirmed(true); setCurrentRecordId(""); go("report"); };
+  const startDemo = () => { setText(demoText); setUrl(""); setSourceUrl(""); setJob(demoJob); setAiAnalysis(undefined); setAiError(""); setIsDemo(true); setCompanyMatch(demoCompanyMatch); setPublicMetrics(demoMetrics); setCompanyConfirmed(true); setCurrentRecordId(""); go("report"); };
   const handleImage = (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
@@ -372,13 +464,16 @@ export default function Home() {
     setImageUrl(URL.createObjectURL(file));
     setInputMode("image");
   };
-  const confirmCompany = () => {
+  const confirmCompany = (match?: CompanyMatch) => {
     const now = new Date().toISOString();
+    const metrics = match?.metrics || [];
+    setCompanyMatch(match);
+    setPublicMetrics(metrics);
     if (currentRecordId) {
-      setRecords((items) => items.map((item) => item.id === currentRecordId ? { ...item, job, sourceText: text, sourceUrl, isDemo, aiAnalysis, questions: aiAnalysis?.questions.length ? aiAnalysis.questions : item.questions, updatedAt: now } : item));
+      setRecords((items) => items.map((item) => item.id === currentRecordId ? { ...item, job, sourceText: text, sourceUrl, isDemo, aiAnalysis, companyMatch: match, publicMetrics: metrics, questions: aiAnalysis?.questions.length ? aiAnalysis.questions : item.questions, updatedAt: now } : item));
     } else {
       const id = createId();
-      const record: SavedAnalysis = { version: 3, id, job, sourceText: text, sourceUrl, isDemo, createdAt: now, updatedAt: now, favorite: false, archived: false, deleted: false, tags: [], notes: "", interviewDate: "", interviewStatus: "not_scheduled", applicationStatus: "interested", questions: aiAnalysis?.questions.length ? aiAnalysis.questions : defaultQuestions(job), answers: {}, aiAnalysis };
+      const record: SavedAnalysis = { version: 3, id, job, sourceText: text, sourceUrl, isDemo, createdAt: now, updatedAt: now, favorite: false, archived: false, deleted: false, tags: [], notes: "", interviewDate: "", interviewStatus: "not_scheduled", applicationStatus: "interested", questions: aiAnalysis?.questions.length ? aiAnalysis.questions : defaultQuestions(job), answers: {}, aiAnalysis, companyMatch: match, publicMetrics: metrics };
       setRecords((items) => [record, ...items]);
       setCurrentRecordId(id);
     }
@@ -390,8 +485,8 @@ export default function Home() {
 
   const currentRecord = records.find((record) => record.id === currentRecordId);
   const updateRecord = (id: string, changes: Partial<SavedAnalysis>) => setRecords((items) => items.map((item) => item.id === id ? { ...item, ...changes, updatedAt: new Date().toISOString() } : item));
-  const newAnalysis = () => { setText(""); setUrl(""); setSourceUrl(""); setJob(emptyJob); setAiAnalysis(undefined); setAiError(""); setIsDemo(false); setCompanyConfirmed(false); setCurrentRecordId(""); setImageName(""); setImageUrl(""); setInputMode("text"); go("home"); };
-  const openRecord = (record: SavedAnalysis) => { setJob(record.job); setAiAnalysis(record.aiAnalysis); setAiError(""); setText(record.sourceText); setUrl(record.sourceUrl || ""); setSourceUrl(record.sourceUrl || ""); setIsDemo(record.isDemo); setCompanyConfirmed(true); setCurrentRecordId(record.id); go("report"); };
+  const newAnalysis = () => { setText(""); setUrl(""); setSourceUrl(""); setJob(emptyJob); setAiAnalysis(undefined); setAiError(""); setIsDemo(false); setCompanyMatch(undefined); setPublicMetrics([]); setCompanyConfirmed(false); setCurrentRecordId(""); setImageName(""); setImageUrl(""); setInputMode("text"); go("home"); };
+  const openRecord = (record: SavedAnalysis) => { setJob(record.job); setAiAnalysis(record.aiAnalysis); setAiError(""); setText(record.sourceText); setUrl(record.sourceUrl || ""); setSourceUrl(record.sourceUrl || ""); setIsDemo(record.isDemo); setCompanyMatch(record.companyMatch); setPublicMetrics(record.publicMetrics || []); setCompanyConfirmed(true); setCurrentRecordId(record.id); go("report"); };
   const duplicateRecord = (record: SavedAnalysis) => { const duplicate = { ...record, version: 3 as const, id: createId(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), favorite: false, archived: false, deleted: false, tags: [...record.tags] }; setRecords((items) => [duplicate, ...items]); openRecord(duplicate); };
 
   const navItems: { key: View; label: string; icon: string }[] = [
@@ -422,7 +517,7 @@ export default function Home() {
         {view === "dashboard" && <DashboardView records={records} onNew={newAnalysis} onOpen={openRecord} onGo={go} />}
         {view === "home" && <HomeView inputMode={inputMode} setInputMode={setInputMode} text={text} setText={setText} url={url} setUrl={setUrl} imageName={imageName} imageUrl={imageUrl} fileInput={fileInput} handleImage={handleImage} startReview={startReview} startDemo={startDemo} aiLoading={aiLoading} />}
         {view === "review" && <ReviewView job={job} setJob={setJob} imageUrl={imageUrl} inputMode={inputMode} onBack={() => go("home")} onNext={confirmCompany} aiAnalysis={aiAnalysis} aiError={aiError} sourceUrl={sourceUrl} />}
-        {view === "report" && <ReportView job={job} isDemo={isDemo} tab={tab} setTab={setTab} onQuestions={() => go("questions")} copy={copy} copied={copied} record={currentRecord} onUpdate={updateRecord} onNew={newAnalysis} />}
+        {view === "report" && <ReportView job={job} isDemo={isDemo} tab={tab} setTab={setTab} onQuestions={() => go("questions")} copy={copy} copied={copied} record={currentRecord} onUpdate={updateRecord} onNew={newAnalysis} companyMatch={companyMatch} publicMetrics={publicMetrics} />}
         {view === "questions" && <QuestionsView job={job} copy={copy} copied={copied} onBack={() => go("report")} record={currentRecord} onUpdate={updateRecord} />}
         {view === "history" && <HistoryView records={records} onOpen={openRecord} onUpdate={updateRecord} onDuplicate={duplicateRecord} onNew={newAnalysis} />}
         {view === "interviews" && <InterviewsView records={records} onOpen={openRecord} onUpdate={updateRecord} onQuestions={(record) => { openRecord(record); window.setTimeout(() => setView("questions"), 20); }} />}
@@ -464,12 +559,12 @@ function HomeView({ inputMode, setInputMode, text, setText, url, setUrl, imageNa
   imageName: string; imageUrl: string; fileInput: React.RefObject<HTMLInputElement | null>; handleImage: (files: FileList | null) => void; startReview: () => void; startDemo: () => void; aiLoading: boolean;
 }) {
   const ready = inputMode === "text" ? Boolean(text.trim()) : inputMode === "url" ? Boolean(url.trim()) : Boolean(imageName);
-  return <div className="view home-view simple-home"><header className="scan-intro"><p className="prism-badge"><i /> QWEN AI ANALYSIS</p><h1>求人票を<br /><em>入れてください。</em></h1><p>千問AIが条件を読み取り、見落としやすい点と面接質問を作ります。企業の評価はしません。</p><button className="sample-link" onClick={startDemo}>まずはサンプルを見る →</button></header>
+  return <div className="view home-view simple-home"><header className="scan-intro"><p className="prism-badge"><i /> OPEN DATA × QWEN AI</p><h1>求人票の<br /><em>見えない条件まで。</em></h1><p>求人票、法人の公開情報、東京の労働データを重ねて、面接で確認すべきことを3つに絞ります。企業の善し悪しは判定しません。</p><button className="sample-link" onClick={startDemo}>60秒の三層X-RAYを体験 →</button></header>
     <section className="simple-import"><div className="scan-methods"><button className={inputMode === "url" ? "active" : ""} onClick={() => setInputMode("url")}><span>↗</span><div><b>URLを貼り付け</b><small>求人ページをAIが確認</small></div></button><button className={inputMode === "image" ? "active" : ""} onClick={() => { setInputMode("image"); window.setTimeout(() => fileInput.current?.click(), 0); }}><span>▣</span><div><b>求人票を撮影</b><small>スマホのカメラ・画像</small></div></button><button className={inputMode === "text" ? "active" : ""} onClick={() => setInputMode("text")}><span>▤</span><div><b>内容を貼り付け</b><small>求人サイトの文章をコピー</small></div></button></div>
       <div className="simple-input-card"><div className="card-heading"><div><small>STEP 1 OF 3</small><h2>{inputMode === "text" ? "求人票の内容を貼り付け" : inputMode === "url" ? "求人ページのURLを貼り付け" : "求人票の画像を選択"}</h2></div><span className="secure-badge">QWEN 3.8 MAX</span></div>
         {inputMode === "text" ? <div className="textarea-wrap"><textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="求人票の内容をそのまま貼り付けてください。" /><span>{text.length.toLocaleString()} 文字</span></div> : inputMode === "url" ? <div className="url-input-wrap"><span>URL</span><input type="url" inputMode="url" value={url} onChange={(event) => setUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && ready && !aiLoading) startReview(); }} placeholder="https://example.com/jobs/123" autoCapitalize="none" autoCorrect="off" /><small>求人詳細が表示されるページのURLを入力してください。ログインが必要なページは読み取れない場合があります。</small></div> : <button className="image-drop" onClick={() => fileInput.current?.click()}><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" capture="environment" onChange={(event) => handleImage(event.target.files)} />{imageUrl ? <img src={imageUrl} alt="選択した求人票" /> : <span className="camera-icon">▣</span>}<strong>{imageName || "求人票を撮影・画像から選択"}</strong><small>{imageName ? "タップして別の画像に変更" : "PNG / JPG / WEBP"}</small></button>}
         <div className="ai-privacy-note"><b>AI解析について</b><span>入力した求人票は解析のためAlibaba Cloud Model Studioへ送信されます。氏名・住所など不要な個人情報は含めないでください。</span></div>
-        <button className={`primary-button scan-submit ${aiLoading ? "is-loading" : ""}`} disabled={!ready || aiLoading} onClick={startReview}>{aiLoading ? <><i className="loading-dot" />{inputMode === "url" ? "ページを取得して解析中…" : "千問AIが解析中…"}</> : <>{inputMode === "text" ? "AIで求人票を解析する" : inputMode === "url" ? "URLからAI解析する" : "AIで画像を読み取る"}<span>→</span></>}</button></div><div className="simple-promise"><span>1</span><p><b>AIの抽出結果を確認</b><small>間違いがあればその場で修正</small></p><i>→</i><span>2</span><p><b>すぐ質問が完成</b><small>面接でそのまま使えます</small></p></div>
+        <button className={`primary-button scan-submit ${aiLoading ? "is-loading" : ""}`} disabled={!ready || aiLoading} onClick={startReview}>{aiLoading ? <><i className="loading-dot" />{inputMode === "url" ? "ページを取得して解析中…" : "千問AIが解析中…"}</> : <>{inputMode === "text" ? "AIで求人票を解析する" : inputMode === "url" ? "URLからAI解析する" : "AIで画像を読み取る"}<span>→</span></>}</button></div><div className="simple-promise"><span>1</span><p><b>条件を自動抽出</b><small>間違いはその場で修正</small></p><i>→</i><span>2</span><p><b>雇用法人を確認</b><small>他社データの誤結合を防止</small></p><i>→</i><span>3</span><p><b>3つの質問が完成</b><small>面接でそのまま使えます</small></p></div>
     </section>
   </div>;
 }
@@ -478,30 +573,66 @@ function Progress({ current }: { current: number }) {
   return <div className="progress simple-progress" aria-label={`3ステップ中${current}ステップ目`}>{["求人票", "確認", "結果"].map((label, index) => <div key={label} className={index + 1 <= current ? "done" : ""}><span>{index + 1 < current ? "✓" : index + 1}</span><b>{label}</b></div>)}</div>;
 }
 
-function ReviewView({ job, setJob, imageUrl, inputMode, onBack, onNext, aiAnalysis, aiError, sourceUrl }: { job: JobData; setJob: (job: JobData) => void; imageUrl: string; inputMode: InputMode; onBack: () => void; onNext: () => void; aiAnalysis?: AiAnalysis; aiError: string; sourceUrl: string }) {
+function ReviewView({ job, setJob, imageUrl, inputMode, onBack, onNext, aiAnalysis, aiError, sourceUrl }: { job: JobData; setJob: (job: JobData) => void; imageUrl: string; inputMode: InputMode; onBack: () => void; onNext: (match?: CompanyMatch) => void; aiAnalysis?: AiAnalysis; aiError: string; sourceUrl: string }) {
   const keyFields: { key: keyof Omit<JobData, "claims">; label: string; placeholder: string; required?: boolean }[] = [{ key: "company", label: "会社名", placeholder: "株式会社○○", required: true }, { key: "salary", label: "給与", placeholder: "例：月給30万円〜" }, { key: "fixedOvertime", label: "固定残業代", placeholder: "記載がなければ空欄" }, { key: "holidays", label: "年間休日", placeholder: "例：年間休日120日" }];
   const detailFields: { key: keyof Omit<JobData, "claims">; label: string; placeholder: string }[] = [{ key: "position", label: "職種", placeholder: "例：営業職" }, { key: "workingHours", label: "勤務時間", placeholder: "例：9:00〜18:00" }, { key: "location", label: "勤務地", placeholder: "記載なし" }, { key: "employment", label: "雇用形態", placeholder: "例：正社員" }, { key: "benefits", label: "福利厚生", placeholder: "記載なし" }, { key: "description", label: "仕事内容", placeholder: "記載なし" }];
+  const [candidates, setCandidates] = useState<CompanyMatch[]>([]);
+  const [selectedCorporateNumber, setSelectedCorporateNumber] = useState("");
+  const [companyLoading, setCompanyLoading] = useState(false);
+  const [companyLookupMessage, setCompanyLookupMessage] = useState("");
   const update = (key: keyof Omit<JobData, "claims">, value: string) => setJob({ ...job, [key]: value });
   const recognized = keyFields.filter((field) => Boolean(job[field.key])).length;
+
+  useEffect(() => {
+    if (!job.company.trim()) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setCompanyLoading(true);
+      setCompanyLookupMessage("");
+      try {
+        const params = new URLSearchParams({ name: job.company, location: job.location });
+        const response = await fetch(`/api/company?${params}`, { signal: controller.signal });
+        const payload = await response.json() as { candidates?: CompanyMatch[]; message?: string };
+        const next = Array.isArray(payload.candidates) ? payload.candidates.map((candidate) => ({ ...candidate, metrics: normalizePublicMetrics(candidate.metrics) })) : [];
+        setCandidates(next);
+        setSelectedCorporateNumber(next.length === 1 ? next[0].corporateNumber : "");
+        setCompanyLookupMessage(payload.message || (next.length ? "求人票の会社と同じ法人を選んでください。" : "一致する法人を確認できませんでした。"));
+      } catch (error) {
+        if (error instanceof Error && error.name !== "AbortError") setCompanyLookupMessage("法人検索を完了できませんでした。未照合のまま続行できます。");
+      } finally { if (!controller.signal.aborted) setCompanyLoading(false); }
+    }, 350);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [job.company, job.location]);
+
+  const selectedCompany = candidates.find((candidate) => candidate.corporateNumber === selectedCorporateNumber);
+  const gbizSearchUrl = `https://info.gbiz.go.jp/hojin/Top?name=${encodeURIComponent(job.company)}`;
   return <div className="view guided-review"><Progress current={2} /><header className="view-header compact-header"><div><p className="kicker"><span /> CHECK ONLY WHAT MATTERS</p><h1>重要なところだけ、<br />確認してください。</h1><p>{recognized} / 4項目を確認できました。分からない項目は空欄のまま進めます。</p></div></header>
     {aiAnalysis ? <div className="ai-result success"><span>AI</span><div><b>千問 3.8 Maxで解析しました</b><small>{aiAnalysis.summary || `求人票から${recognized}件の重要項目を抽出しました。`} · 抽出確度 {aiAnalysis.confidence}%</small>{sourceUrl && <a href={sourceUrl} target="_blank" rel="noreferrer">取得した求人ページを開く ↗</a>}</div></div> : aiError ? <div className="ai-result error"><span>!</span><div><b>AI解析を完了できませんでした</b><small>{aiError} 手入力してレポートを作成できます。</small></div></div> : null}
-    <div className={`review-layout ${inputMode === "image" ? "with-image" : ""}`}>{inputMode === "image" && <aside className="source-preview">{imageUrl ? <img src={imageUrl} alt="求人票原画像" /> : <div>画像なし</div>}<span>入力時に画像を見ながら確認できます</span></aside>}<section className="form-card guided-form"><div className="key-field-list">{keyFields.map((field) => <label key={field.key} className={!job[field.key] ? "needs-input" : "recognized-field"}><span><i>{job[field.key] ? "✓" : "!"}</i>{field.label}{field.required && <b>必須</b>}</span><input value={String(job[field.key])} onChange={(event) => update(field.key, event.target.value)} placeholder={field.placeholder} /><small>{job[field.key] ? "確認できました" : field.required ? "レポート作成に必要です" : "分からなければ空欄でOK"}</small></label>)}</div><details className="advanced-fields"><summary>その他の内容を確認する <span>＋</span></summary><div className="form-grid">{detailFields.map((field) => <label key={field.key}><span>{field.label}</span><input value={String(job[field.key])} onChange={(event) => update(field.key, event.target.value)} placeholder={field.placeholder} /></label>)}</div><label className="claims-input"><span>求人票の表現</span><input value={job.claims.join("、")} onChange={(event) => setJob({ ...job, claims: event.target.value.split(/[,、]/).map((value) => value.trim()).filter(Boolean) })} placeholder="例：残業少なめ、長く働ける" /></label></details><div className="form-actions"><button className="secondary-button" onClick={onBack}>← 戻る</button><button className="primary-button" disabled={!job.company} onClick={onNext}>この内容で結果を見る <span>→</span></button></div></section></div>
+    <div className={`review-layout ${inputMode === "image" ? "with-image" : ""}`}>{inputMode === "image" && <aside className="source-preview">{imageUrl ? <img src={imageUrl} alt="求人票原画像" /> : <div>画像なし</div>}<span>入力時に画像を見ながら確認できます</span></aside>}<section className="form-card guided-form"><div className="key-field-list">{keyFields.map((field) => <label key={field.key} className={!job[field.key] ? "needs-input" : "recognized-field"}><span><i>{job[field.key] ? "✓" : "!"}</i>{field.label}{field.required && <b>必須</b>}</span><input value={String(job[field.key])} onChange={(event) => update(field.key, event.target.value)} placeholder={field.placeholder} /><small>{job[field.key] ? "確認できました" : field.required ? "レポート作成に必要です" : "分からなければ空欄でOK"}</small></label>)}</div>
+      <section className="company-match-step"><div className="company-match-title"><span>STEP 2</span><div><h2>雇用する法人を確認</h2><p>同じ名前やブランド名の取り違えを防ぎます。</p></div>{companyLoading && <i className="loading-dot" />}</div>
+        {candidates.length > 0 ? <div className="company-candidates">{candidates.map((candidate) => <label key={candidate.corporateNumber} className={selectedCorporateNumber === candidate.corporateNumber ? "selected" : ""}><input type="radio" name="company-candidate" checked={selectedCorporateNumber === candidate.corporateNumber} onChange={() => setSelectedCorporateNumber(candidate.corporateNumber)} /><span><b>{candidate.name}</b><small>{candidate.location || "所在地未公開"}</small><em>法人番号 {candidate.corporateNumber} · {candidate.metrics.length}件の職場データ</em></span><strong>{selectedCorporateNumber === candidate.corporateNumber ? "確認中" : "選択"}</strong></label>)}</div> : <div className="company-lookup-empty"><b>{companyLoading ? "GビズINFOで検索中…" : "法人候補はまだ確定していません"}</b><p>{companyLookupMessage || "会社名を入力すると、公開法人情報を探します。"}</p>{!companyLoading && <a href={gbizSearchUrl} target="_blank" rel="noreferrer">GビズINFOで直接確認 ↗</a>}</div>}
+        <p className="match-policy">※ 候補を選ばない場合は「未照合」として保存し、他社のデータは使いません。</p>
+      </section>
+      <details className="advanced-fields"><summary>その他の内容を確認する <span>＋</span></summary><div className="form-grid">{detailFields.map((field) => <label key={field.key}><span>{field.label}</span><input value={String(job[field.key])} onChange={(event) => update(field.key, event.target.value)} placeholder={field.placeholder} /></label>)}</div><label className="claims-input"><span>求人票の表現</span><input value={job.claims.join("、")} onChange={(event) => setJob({ ...job, claims: event.target.value.split(/[,、]/).map((value) => value.trim()).filter(Boolean) })} placeholder="例：残業少なめ、長く働ける" /></label></details><div className="form-actions"><button className="secondary-button" onClick={onBack}>← 戻る</button><button className="primary-button" disabled={!job.company || companyLoading} onClick={() => onNext(selectedCompany)}>{selectedCompany ? "この法人でX-RAYを作る" : "未照合のままX-RAYを作る"} <span>→</span></button></div></section></div>
   </div>;
 }
 
-function ReportView({ job, isDemo, tab, setTab, onQuestions, copy, copied, record, onUpdate, onNew }: { job: JobData; isDemo: boolean; tab: ReportTab; setTab: (tab: ReportTab) => void; onQuestions: () => void; copy: (value: string) => void; copied: string; record?: SavedAnalysis; onUpdate: (id: string, changes: Partial<SavedAnalysis>) => void; onNew: () => void }) {
-  const checks = buildChecks(job, isDemo, record?.aiAnalysis);
+function ReportView({ job, isDemo, tab, setTab, onQuestions, copy, copied, record, onUpdate, onNew, companyMatch, publicMetrics }: { job: JobData; isDemo: boolean; tab: ReportTab; setTab: (tab: ReportTab) => void; onQuestions: () => void; copy: (value: string) => void; copied: string; record?: SavedAnalysis; onUpdate: (id: string, changes: Partial<SavedAnalysis>) => void; onNew: () => void; companyMatch?: CompanyMatch; publicMetrics: PublicMetric[] }) {
+  const checks = buildChecks(job, isDemo, record?.aiAnalysis, publicMetrics);
   const questions = (record?.questions?.length ? record.questions : defaultQuestions(job)).slice(0, 3);
   const questionReason = (question: string, index: number) => record?.aiAnalysis?.insights.find((insight) => insight.question === question)?.reason || (index === 0 && job.fixedOvertime ? "固定残業代の記載があるため" : index === 1 ? "求人票だけでは部署単位の実態が分からないため" : "入社後のミスマッチを減らすため");
   const hasAi = Boolean(record?.aiAnalysis);
-  return <div className="view report-view"><Progress current={3} /><div className="report-company"><div><span className="report-mark">X</span><div><small>YOUR ACTION REPORT</small><h1>{job.company || "企業名未入力"}</h1><p>{job.position || "職種未入力"} · {job.employment || "雇用形態未入力"}</p></div></div><div className="report-company-actions"><span className={isDemo ? "coverage demo" : "coverage"}>{isDemo ? "架空サンプル" : "求人票チェック"}</span>{record && <button className={record.favorite ? "fav active" : "fav"} onClick={() => onUpdate(record.id, { favorite: !record.favorite })}>{record.favorite ? "★ 気になる" : "☆ 気になる"}</button>}</div></div>
+  const hasPublic = publicMetrics.some((metric) => metric.status === "published");
+  return <div className="view report-view"><Progress current={3} /><div className="report-company"><div><span className="report-mark">X</span><div><small>YOUR EVIDENCE REPORT</small><h1>{job.company || "企業名未入力"}</h1><p>{job.position || "職種未入力"} · {job.employment || "雇用形態未入力"}</p></div></div><div className="report-company-actions"><span className={isDemo ? "coverage demo" : companyMatch ? "coverage verified" : "coverage"}>{isDemo ? "架空サンプル" : companyMatch ? "法人確認済み" : "法人未照合"}</span>{record && <button className={record.favorite ? "fav active" : "fav"} onClick={() => onUpdate(record.id, { favorite: !record.favorite })}>{record.favorite ? "★ 気になる" : "☆ 気になる"}</button>}</div></div>
     {record && <div className="record-toolbar"><span><i /> この端末に自動保存済み</span><div>{record.sourceUrl && <button onClick={() => window.open(record.sourceUrl, "_blank", "noopener,noreferrer")}>元の求人 ↗</button>}<button onClick={() => copy(recordText(record))}>概要をコピー</button><button onClick={() => downloadText(`job-xray-${record.job.company || "report"}.txt`, recordText(record))}>テキスト書き出し</button><button onClick={() => window.print()}>印刷 / PDF</button><button onClick={onNew}>＋ 新規分析</button></div></div>}
-    <div className={isDemo ? "capability-notice demo" : hasAi ? "capability-notice ai" : "capability-notice"}><span>{isDemo ? "SAMPLE" : hasAi ? "QWEN AI" : "現在の確認範囲"}</span><div><b>{isDemo ? "公開データの表示例を使用しています" : hasAi ? "千問AIが求人票を整理しました" : "求人票の記載だけを確認しました"}</b><small>{isDemo ? "企業・数値はすべて架空です。" : hasAi ? `${record?.aiAnalysis?.summary || "条件と確認ポイントを抽出しました。"} 公開企業データとの照合はまだ行っていません。` : "企業検索と公開データ取得は未接続です。取得できない状態でも求人票チェックは続けられます。"}</small></div></div>
+    <div className={isDemo ? "capability-notice demo" : hasPublic ? "capability-notice verified" : hasAi ? "capability-notice ai" : "capability-notice"}><span>{isDemo ? "SAMPLE" : hasPublic ? "EVIDENCE LINKED" : hasAi ? "QWEN AI" : "現在の確認範囲"}</span><div><b>{isDemo ? "三層X-RAYの表示例です" : hasPublic ? `法人を確認し、${publicMetrics.length}件の公開データを接続しました` : hasAi ? "千問AIが求人票を整理しました" : "求人票の記載だけを確認しました"}</b><small>{isDemo ? "法人と企業数値は架空。東京都の労働相談データのみ実数です。" : hasPublic ? "数値はAIに作らせず、出典・年度・取得日を一緒に表示します。" : `${record?.aiAnalysis?.summary || "条件と確認ポイントを整理しました。"} 公開データは未照合として扱います。`}</small></div></div>
+    <section className="xray-layers" aria-label="3層のX-RAY分析"><article><span>01</span><small>JOB POST</small><b>求人票の表現</b><p>{job.claims[0] || job.fixedOvertime || "労働条件を抽出"}</p></article><article className={companyMatch ? "active" : "muted"}><span>02</span><small>LEGAL ENTITY</small><b>{companyMatch ? "法人を確認" : "法人は未照合"}</b><p>{companyMatch ? `${companyMatch.name} · ${companyMatch.corporateNumber}` : "他社のデータは使用しません"}</p></article><article className="active tokyo"><span>03</span><small>TOKYO CONTEXT</small><b>都内の相談実態</b><p>2025年の高頻度テーマから質問を補強</p></article></section>
     <section className="action-first"><div className="action-first-head"><div><small>まず、ここだけ見ればOK</small><h2>面接前に確認したい3つ</h2></div><button onClick={onQuestions}>編集・回答を記録 →</button></div><div className="action-question-list">{questions.map((question, index) => <article key={question}><span>0{index + 1}</span><div><b>{question}</b><small>{questionReason(question, index)}</small></div><button aria-label="質問をコピー" onClick={() => copy(question)}>{copied === question ? "✓" : "コピー"}</button></article>)}</div><button className="primary-button action-record" onClick={onQuestions}>面接の回答を記録する <span>→</span></button></section>
-    <div className="report-summary simple-summary"><div><small>確認カード</small><b>{checks.length}</b><span>詳細を下に整理</span></div><div><small>公開データ</small><b>{isDemo ? "DEMO" : "未取得"}</b><span>{isDemo ? "架空の表示例" : "求人票のみで確認"}</span></div><div className="summary-question"><small>質問</small><b>{questions.length}</b><span>編集・コピーできます</span><button onClick={onQuestions}>質問を見る →</button></div></div>
+    <div className="report-summary simple-summary"><div><small>確認カード</small><b>{checks.length}</b><span>証拠と質問を整理</span></div><div><small>公開データ</small><b>{isDemo ? "DEMO" : hasPublic ? publicMetrics.length : "未公開"}</b><span>{isDemo ? "架空の企業データ" : hasPublic ? "出典付きで確認" : "数値は補いません"}</span></div><div className="summary-question"><small>質問</small><b>{questions.length}</b><span>編集・コピーできます</span><button onClick={onQuestions}>質問を見る →</button></div></div>
+    <LanguageAid job={job} />
     <div className="report-tabs" role="tablist"><button className={tab === "checks" ? "active" : ""} onClick={() => setTab("checks")}>確認ポイント</button><button className={tab === "public" ? "active" : ""} onClick={() => setTab("public")}>公開データ</button><button className={tab === "time" ? "active" : ""} onClick={() => setTab("time")}>給与・時間</button></div>
     {tab === "checks" && <div className="report-section"><div className="section-title"><div><small>CHECK POINTS</small><h2>面接前に確認したいこと</h2></div><StatusLegend /></div><div className="check-list">{checks.map((item, index) => <CheckItem key={`${item.title}-${index}`} {...item} copy={copy} copied={copied} />)}</div></div>}
-    {tab === "public" && <PublicData isDemo={isDemo} />}
+    {tab === "public" && <PublicData isDemo={isDemo} companyMatch={companyMatch} metrics={publicMetrics} />}
     {tab === "time" && <TimeCalculator job={job} />}
     {record && <section className="record-details"><div className="section-title"><div><small>MY NEXT STEP</small><h2>応募・面接の記録</h2></div><span>入力内容は自動保存されます</span></div><div className="record-detail-grid"><label><span>現在の状態</span><select value={record.applicationStatus} onChange={(event) => onUpdate(record.id, { applicationStatus: event.target.value as SavedAnalysis["applicationStatus"] })}><option value="interested">気になる</option><option value="planning">応募予定</option><option value="applied">応募済み</option><option value="interview">面接予定</option><option value="completed">面接済み</option><option value="passed">見送り</option></select></label><label><span>面接日</span><input type="date" value={record.interviewDate} onChange={(event) => onUpdate(record.id, { interviewDate: event.target.value, interviewStatus: event.target.value ? "scheduled" : "not_scheduled", applicationStatus: event.target.value ? "interview" : record.applicationStatus })} /></label><label><span>タグ（任意）</span><input value={record.tags.join("、")} onChange={(event) => onUpdate(record.id, { tags: event.target.value.split(/[,、]/).map((value) => value.trim()).filter(Boolean) })} placeholder="例：本命、リモート" /></label><label className="wide"><span>個人メモ</span><textarea value={record.notes} onChange={(event) => onUpdate(record.id, { notes: event.target.value })} placeholder="志望動機、確認したいこと、面接後の気づきなど" /></label></div></section>}
   </div>;
@@ -509,11 +640,11 @@ function ReportView({ job, isDemo, tab, setTab, onQuestions, copy, copied, recor
 
 type CheckData = { tone: Tone; toneLabel?: string; label: string; title: string; jobValue: string; dataLabel: string; dataValue: string; message: string; question: string; source: string };
 
-function buildChecks(job: JobData, isDemo: boolean, aiAnalysis?: AiAnalysis): CheckData[] {
-  if (aiAnalysis?.insights.length) return aiAnalysis.insights.map((insight) => ({
+function buildChecks(job: JobData, isDemo: boolean, aiAnalysis?: AiAnalysis, publicMetrics: PublicMetric[] = []): CheckData[] {
+  const items: CheckData[] = aiAnalysis?.insights.length ? aiAnalysis.insights.map((insight) => ({
     tone: insight.severity === "attention" ? "yellow" : insight.severity === "positive" ? "green" : "gray",
-    toneLabel: insight.severity === "attention" ? "面接で確認をおすすめ" : insight.severity === "positive" ? "求人票の記載が明確" : "求人票の記載が不足",
-    label: "千問AI 求人票解析",
+    toneLabel: insight.severity === "attention" ? "要確認" : insight.severity === "positive" ? "記載が明確" : "未記載",
+    label: "第1層 · 求人票",
     title: insight.title,
     jobValue: insight.evidence,
     dataLabel: "AIによる整理",
@@ -521,26 +652,42 @@ function buildChecks(job: JobData, isDemo: boolean, aiAnalysis?: AiAnalysis): Ch
     message: insight.reason,
     question: insight.question,
     source: `求人票 / ${aiAnalysis.model}`,
-  }));
-  const items: CheckData[] = [];
+  })) : [];
   if (job.fixedOvertime) items.push({ tone: "yellow", label: "求人票チェック", title: "固定残業の内訳", jobValue: job.fixedOvertime, dataLabel: "基本給・固定残業金額", dataValue: "記載内容を要確認", message: "固定残業代の金額、対応時間、超過分の支給方法を確認すると安心です。", question: "固定残業代の金額と、超過分の支給方法を教えていただけますか？", source: "求人票" });
-  if (job.claims.some((claim) => claim.includes("残業少なめ"))) items.push({ tone: isDemo ? "yellow" : "gray", label: "公開データ照合", title: "残業時間", jobValue: "「残業少なめ」", dataLabel: "月平均残業時間", dataValue: isDemo ? "28.6時間 / 月" : "公開データなし", message: isDemo ? "会社全体の表示サンプルと求人の表現には、確認したい差があります。" : "比較できる公開データがないため、求人票の記載だけでは判断できません。", question: "配属予定部署の月平均残業時間を教えていただけますか？", source: isDemo ? "しょくばらぼ（架空サンプル）" : "未取得" });
-  if (job.claims.some((claim) => claim.includes("有給"))) items.push({ tone: isDemo ? "green" : "gray", label: "公開データ照合", title: "有給休暇の取得", jobValue: "「有給を取得しやすい」", dataLabel: "有給休暇取得率", dataValue: isDemo ? "78%" : "公開データなし", message: isDemo ? "表示サンプル上では、大きな確認ポイントは見当たりません。部署単位の状況は別途確認できます。" : "公開情報がないため比較できません。", question: "配属予定部署では、年間で何日程度の有給を取得されていますか？", source: isDemo ? "しょくばらぼ（架空サンプル）" : "未取得" });
+  const overtimeMetric = publicMetrics.find((metric) => metric.key === "overtime");
+  if (job.claims.some((claim) => claim.includes("残業少なめ"))) items.push({ tone: overtimeMetric ? "yellow" : "gray", label: "第2層 · 法人公開データ", title: "残業時間", jobValue: "「残業少なめ」", dataLabel: "月平均所定外労働時間", dataValue: overtimeMetric?.value || "未公開", message: overtimeMetric ? "求人は定性表現、公開値は法人全体です。配属部署と繁忙期の実態を確認しましょう。" : "一致する公開値がないため、求人票の表現だけでは判断しません。", question: "配属予定部署の月平均残業時間と、繁忙期の最大値を教えていただけますか？", source: overtimeMetric ? `${overtimeMetric.source} / ${overtimeMetric.year}` : "未公開" });
+  const paidLeaveMetric = publicMetrics.find((metric) => metric.key === "paid_leave");
+  if (job.claims.some((claim) => claim.includes("有給"))) items.push({ tone: paidLeaveMetric ? "green" : "gray", label: "第2層 · 法人公開データ", title: "有給休暇の取得", jobValue: "「有給を取得しやすい」", dataLabel: "有給休暇取得率", dataValue: paidLeaveMetric?.value || "未公開", message: paidLeaveMetric ? "法人全体の公開値があります。配属予定部署の取得日数は別途確認できます。" : "公開値がないため、「取得しやすい」の口径を面接で確認しましょう。", question: "配属予定部署では、年間で何日程度の有給を取得されていますか？", source: paidLeaveMetric ? `${paidLeaveMetric.source} / ${paidLeaveMetric.year}` : "未公開" });
   if (!job.holidays) items.push({ tone: "gray", label: "求人票チェック", title: "年間休日", jobValue: "求人票に記載なし", dataLabel: "確認できる情報", dataValue: "なし", message: "年間休日の記載がないため、実際の休日数を確認する価値があります。", question: "年間休日と、休日出勤が発生する場合の振替方法を教えていただけますか？", source: "求人票" });
   items.push({ tone: "gray", label: "求人票チェック", title: "配属部署の定着状況", jobValue: job.claims.find((claim) => claim.includes("長く")) ? "「長く働ける」" : "記載なし", dataLabel: "部署単位の定着情報", dataValue: "公開データなし", message: "会社全体の数値があっても、配属部署の状況と同じとは限りません。", question: "このポジションの直近3年間の退職理由で多いものを教えていただけますか？", source: "部署データ未公開" });
-  return items;
+  return items.filter((item, index, all) => all.findIndex((candidate) => candidate.title === item.title && candidate.question === item.question) === index).slice(0, 8);
 }
 
-function StatusLegend() { return <div className="legend"><span className="green"><i />記載が明確</span><span className="yellow"><i />確認おすすめ</span><span className="gray"><i />記載不足</span></div>; }
+function StatusLegend() { return <div className="legend"><span className="green"><i />一致・明確</span><span className="yellow"><i />要確認</span><span className="gray"><i />未公開</span></div>; }
 
 function CheckItem({ tone, toneLabel: customToneLabel, label, title, jobValue, dataLabel, dataValue, message, question, source, copy, copied }: { tone: Tone; toneLabel?: string; label: string; title: string; jobValue: string; dataLabel: string; dataValue: string; message: string; question: string; source: string; copy: (value: string) => void; copied: string }) {
   const toneLabel = customToneLabel || (tone === "green" ? "公開データ上、大きな差なし" : tone === "yellow" ? "面接で確認をおすすめ" : "比較できるデータなし");
   return <article className={`new-check ${tone}`}><div className="check-top"><span className="check-tone"><i />{toneLabel}</span><small>{label}</small></div><h3>{title}</h3><div className="comparison-row"><div><small>求人票</small><b>{jobValue}</b></div><span>→</span><div><small>{dataLabel}</small><b>{dataValue}</b></div></div><p>{message}</p><div className="question-strip"><div><small>面接で聞く</small><b>{question}</b></div><button onClick={() => copy(question)}>{copied === question ? "コピー済み ✓" : "コピー"}</button></div><details><summary>根拠を見る <span>＋</span></summary><div className="evidence-grid"><div><small>求人票原文</small><p>{jobValue}</p></div><div><small>比較情報</small><p>{dataLabel}：{dataValue}</p></div><div><small>SOURCE</small><p>{source}</p></div></div></details></article>;
 }
 
-function PublicData({ isDemo }: { isDemo: boolean }) {
-  const rows = isDemo ? [["月平均残業時間", "28.6時間", "2025年度"], ["有給休暇取得率", "78%", "2025年度"], ["平均勤続年数", "7.2年", "2025年度"], ["新卒3年定着率", "62%", "2025年度"], ["男女賃金差", "未公開", "—"], ["平均年齢", "未公開", "—"]] : [];
-  return <section className="report-section"><div className="section-title"><div><small>PUBLIC WORKPLACE DATA</small><h2>公開されている職場データ</h2></div></div>{isDemo ? <><div className="demo-warning"><b>表示サンプル</b><span>ここに表示される企業と数値はすべて架空です。実在企業の公開データではありません。</span></div><div className="public-grid">{rows.map(([label, value, year]) => <article key={label} className={value === "未公開" ? "muted" : ""}><span>{label}</span><b>{value}</b><div><small>SOURCE: しょくばらぼ</small><small>{year}</small></div></article>)}</div></> : <div className="public-empty"><span>◌</span><h3>PUBLIC DATA NOT FOUND</h3><p>企業を特定できなかったため、公開情報との比較は行っていません。</p><div><b>表示中のレポートについて</b><span>求人票に記載された条件だけを使って、面接前の確認ポイントを整理しています。</span></div></div>}</section>;
+function PublicData({ isDemo, companyMatch, metrics }: { isDemo: boolean; companyMatch?: CompanyMatch; metrics: PublicMetric[] }) {
+  return <section className="report-section"><div className="section-title"><div><small>PUBLIC WORKPLACE DATA</small><h2>法人・職場・東京の証拠</h2></div><span>データ値はAIで生成しません</span></div>
+    {isDemo && <div className="demo-warning"><b>表示サンプル</b><span>法人名と企業数値は架空です。東京都の労働相談件数は公開資料の実数です。</span></div>}
+    {companyMatch ? <article className="entity-passport"><span>✓</span><div><small>LEGAL ENTITY CONFIRMED</small><h3>{companyMatch.name}</h3><p>{companyMatch.location || "所在地未公開"}</p></div><div><small>法人番号</small><b>{companyMatch.corporateNumber}</b><a href={companyMatch.sourceUrl} target="_blank" rel="noreferrer">GビズINFOで確認 ↗</a></div></article> : <div className="public-empty compact"><span>◌</span><h3>法人未照合</h3><p>求人票の会社と法人を特定できなかったため、他社のデータは表示しません。</p></div>}
+    {metrics.length ? <div className="public-grid evidence-public-grid">{metrics.map((metric) => <article key={metric.key} className={metric.status === "unpublished" ? "muted" : ""}><span>{metric.label}</span><b>{metric.value}</b><div><small>{metric.year} · {metric.scope}</small><a href={metric.sourceUrl} target="_blank" rel="noreferrer">{metric.source} ↗</a></div><footer><span>取得日 {metric.retrievedAt || "不明"}</span><b>{metric.status === "published" ? "公開値" : "未公開"}</b></footer></article>)}</div> : <div className="data-unpublished"><b>職場数値は未公開</b><p>法人の職場情報が取得できない場合も、推測値は表示しません。</p></div>}
+    <section className="tokyo-radar"><div className="tokyo-radar-head"><div><small>TOKYO LABOR SIGNALS · 2025</small><h3>東京で実際に多い労働相談</h3><p>企業の評価ではなく、面接で何を優先して聞くかに使います。</p></div><a href="https://www.sangyo-rodo.metro.tokyo.lg.jp/data/koyou/soudan/r7" target="_blank" rel="noreferrer">東京都データ ↗</a></div><div className="tokyo-signal-list">{tokyoSignals.map((signal) => <article key={signal.rank}><span>{signal.rank}</span><div><b>{signal.label}</b><small>{signal.count}</small></div><p>{signal.question}</p></article>)}</div><footer>SOURCE: 東京都産業労働局「令和7年 東京都の労働相談の状況」 · 2026年6月公表</footer></section>
+  </section>;
+}
+
+function LanguageAid({ job }: { job: JobData }) {
+  const [language, setLanguage] = useState<"easy" | "zh">("easy");
+  const rows = [
+    job.fixedOvertime && { term: "固定残業代", easy: "給料に、決められた時間分の残業代が先に含まれています。時間数・金額・超過分を確認しましょう。", zh: "工资中已预先包含一定时数的加班费。需要确认包含时数、金额和超出后的支付方式。" },
+    job.holidays && { term: "年間休日", easy: "1年間に会社が休みと定める日数です。有給休暇は通常別です。", zh: "指公司规定的年度休息日数，通常不包含带薪年假。" },
+    job.employment && { term: "雇用形態", easy: `この求人は「${job.employment}」です。契約期間、更新条件、試用期間を書面で確認しましょう。`, zh: `该职位的雇佣形式是“${job.employment}”。建议书面确认合同期限、续约条件和试用期。` },
+  ].filter(Boolean) as Array<{ term: string; easy: string; zh: string }>;
+  if (!rows.length) return null;
+  return <details className="language-aid"><summary><span>あ</span><div><b>むずかしい求人用語をかんたんに</b><small>やさしい日本語 / 中文</small></div><strong>＋</strong></summary><div className="language-switch"><button className={language === "easy" ? "active" : ""} onClick={() => setLanguage("easy")}>やさしい日本語</button><button className={language === "zh" ? "active" : ""} onClick={() => setLanguage("zh")}>中文</button></div><div className="language-rows">{rows.map((row) => <article key={row.term}><b>{row.term}</b><p>{row[language]}</p></article>)}</div></details>;
 }
 
 function TimeCalculator({ job }: { job: JobData }) {
@@ -557,10 +704,14 @@ function TimeCalculator({ job }: { job: JobData }) {
 function QuestionsView({ job, copy, copied, onBack, record, onUpdate }: { job: JobData; copy: (value: string) => void; copied: string; onBack: () => void; record?: SavedAnalysis; onUpdate: (id: string, changes: Partial<SavedAnalysis>) => void }) {
   const [questions, setQuestions] = useState(record?.questions?.length ? record.questions : defaultQuestions(job));
   const [custom, setCustom] = useState("");
+  const [interviewMode, setInterviewMode] = useState(false);
+  const [focusIndex, setFocusIndex] = useState(0);
   const persistQuestions = (next: string[]) => { setQuestions(next); if (record) onUpdate(record.id, { questions: next }); };
   const add = () => { if (custom.trim()) { persistQuestions([...questions, custom.trim()]); setCustom(""); } };
   const changeQuestion = (index: number, value: string) => { const previous = questions[index]; persistQuestions(questions.map((item, i) => i === index ? value : item)); if (record && previous !== value && record.answers[previous]) { const answers = { ...record.answers, [value]: record.answers[previous] }; delete answers[previous]; onUpdate(record.id, { answers }); } };
-  return <div className="view"><button className="back-link" onClick={onBack}>← レポートに戻る</button><header className="view-header"><div><p className="kicker"><span /> INTERVIEW KIT</p><h1>質問して、<br />回答を残す。</h1><p>{job.company || "この企業"} · 面接でそのまま使える形に編集できます。</p></div><div className="question-header-actions"><button className="secondary-button" onClick={() => downloadText(`interview-${job.company || "questions"}.txt`, questions.map((q, i) => `${i + 1}. ${q}`).join("\n\n"))}>書き出し</button><button className="primary-button compact" onClick={() => copy(questions.map((q, i) => `${i + 1}. ${q}`).join("\n"))}>{copied.includes("1. ") ? "コピー済み ✓" : "すべてコピー"}</button></div></header><div className="question-editor">{questions.map((question, index) => <article key={`${index}-${question.slice(0, 12)}`}><span>{String(index + 1).padStart(2, "0")}</span><div><textarea value={question} onChange={(event) => changeQuestion(index, event.target.value)} /><small>質問文は自由に編集できます。</small>{record && <textarea className="answer-input" value={record.answers[question] || ""} onChange={(event) => onUpdate(record.id, { answers: { ...record.answers, [question]: event.target.value } })} placeholder="面接官の回答をここに記録" />}</div><button aria-label="質問をコピー" onClick={() => copy(question)}>{copied === question ? "✓" : "❐"}</button></article>)}<div className="add-question"><input value={custom} onChange={(event) => setCustom(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") add(); }} placeholder="自分の質問を追加" /><button onClick={add}>追加 ＋</button></div></div></div>;
+  const focusQuestion = questions[focusIndex] || "";
+  if (interviewMode && focusQuestion) return <div className="view interview-focus"><header><button onClick={() => setInterviewMode(false)}>× 通常表示に戻る</button><span>{focusIndex + 1} / {questions.length}</span></header><main><small>LIVE INTERVIEW · {job.company || "会社名未入力"}</small><h1>{focusQuestion}</h1><button className="focus-copy" onClick={() => copy(focusQuestion)}>{copied === focusQuestion ? "コピー済み ✓" : "質問をコピー"}</button>{record ? <label><span>回答メモ</span><textarea value={record.answers[focusQuestion] || ""} onChange={(event) => onUpdate(record.id, { answers: { ...record.answers, [focusQuestion]: event.target.value } })} placeholder="面接官の回答をその場で記録…" /></label> : <p>分析を保存すると回答を記録できます。</p>}<nav><button disabled={focusIndex === 0} onClick={() => setFocusIndex((index) => Math.max(0, index - 1))}>← 前の質問</button><button disabled={focusIndex === questions.length - 1} onClick={() => setFocusIndex((index) => Math.min(questions.length - 1, index + 1))}>次の質問 →</button></nav></main></div>;
+  return <div className="view"><button className="back-link" onClick={onBack}>← レポートに戻る</button><header className="view-header"><div><p className="kicker"><span /> INTERVIEW KIT</p><h1>質問して、<br />回答を残す。</h1><p>{job.company || "この企業"} · 面接でそのまま使える形に編集できます。</p></div><div className="question-header-actions"><button className="secondary-button live-button" onClick={() => { setFocusIndex(0); setInterviewMode(true); }}>● 面接モード</button><button className="secondary-button" onClick={() => downloadText(`interview-${job.company || "questions"}.txt`, questions.map((q, i) => `${i + 1}. ${q}`).join("\n\n"))}>書き出し</button><button className="primary-button compact" onClick={() => copy(questions.map((q, i) => `${i + 1}. ${q}`).join("\n"))}>{copied.includes("1. ") ? "コピー済み ✓" : "すべてコピー"}</button></div></header><div className="question-editor">{questions.map((question, index) => <article key={`${index}-${question.slice(0, 12)}`}><span>{String(index + 1).padStart(2, "0")}</span><div><textarea value={question} onChange={(event) => changeQuestion(index, event.target.value)} /><small>質問文は自由に編集できます。</small>{record && <textarea className="answer-input" value={record.answers[question] || ""} onChange={(event) => onUpdate(record.id, { answers: { ...record.answers, [question]: event.target.value } })} placeholder="面接官の回答をここに記録" />}</div><button aria-label="質問をコピー" onClick={() => copy(question)}>{copied === question ? "✓" : "❐"}</button></article>)}<div className="add-question"><input value={custom} onChange={(event) => setCustom(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") add(); }} placeholder="自分の質問を追加" /><button onClick={add}>追加 ＋</button></div></div></div>;
 }
 
 function HistoryView({ records, onOpen, onUpdate, onDuplicate, onNew }: { records: SavedAnalysis[]; onOpen: (record: SavedAnalysis) => void; onUpdate: (id: string, changes: Partial<SavedAnalysis>) => void; onDuplicate: (record: SavedAnalysis) => void; onNew: () => void }) {
@@ -607,10 +758,14 @@ function CompareView({ records }: { records: SavedAnalysis[] }) {
   const [selectedB, setSelectedB] = useState("");
   const toggle = (value: string) => setPriorities(priorities.includes(value) ? priorities.filter((item) => item !== value) : [...priorities, value]);
   const choose = (side: "a" | "b", id: string) => { const record = records.find((item) => item.id === id); if (side === "a") { setSelectedA(id); setAText(record ? record.sourceText || jobToText(record.job) : ""); } else { setSelectedB(id); setBText(record ? record.sourceText || jobToText(record.job) : ""); } };
+  const recordA = records.find((item) => item.id === selectedA);
+  const recordB = records.find((item) => item.id === selectedB);
+  const publicOvertimeA = recordA?.publicMetrics?.find((metric) => metric.key === "overtime")?.value || "未公開";
+  const publicOvertimeB = recordB?.publicMetrics?.find((metric) => metric.key === "overtime")?.value || "未公開";
   const salaryA = parseMonthlySalary(a.salary); const salaryB = parseMonthlySalary(b.salary);
   const holidayA = Number(a.holidays.match(/\d+/)?.[0] || 0); const holidayB = Number(b.holidays.match(/\d+/)?.[0] || 0);
   const highlights = [{ label: "月額給与", value: salaryA && salaryB ? `${salaryA === salaryB ? "差なし" : salaryA > salaryB ? `Aが約¥${(salaryA - salaryB).toLocaleString()}高い` : `Bが約¥${(salaryB - salaryA).toLocaleString()}高い`}` : "両方の月額給与が必要" }, { label: "年間休日", value: holidayA && holidayB ? `${holidayA === holidayB ? "差なし" : holidayA > holidayB ? `Aが${holidayA - holidayB}日多い` : `Bが${holidayB - holidayA}日多い`}` : "両方の年間休日が必要" }];
-  return <div className="view"><header className="view-header"><div><p className="kicker"><span /> OFFER COMPARE</p><h1>2つ選ぶだけで、<br />違いが分かる。</h1><p>どちらが良いかは決めず、求人票に書かれた条件だけを整理します。</p></div></header>{records.some((record) => !record.deleted && !record.archived) && <div className="compare-picker"><label><span>COMPANY A</span><select value={selectedA} onChange={(event) => choose("a", event.target.value)}><option value="">新しい求人を入力</option>{records.filter((r) => !r.deleted && !r.archived).map((r) => <option value={r.id} key={r.id}>{r.job.company} / {r.job.position}</option>)}</select></label><label><span>COMPANY B</span><select value={selectedB} onChange={(event) => choose("b", event.target.value)}><option value="">新しい求人を入力</option>{records.filter((r) => !r.deleted && !r.archived).map((r) => <option value={r.id} key={r.id}>{r.job.company} / {r.job.position}</option>)}</select></label></div>}<div className="compare-inputs"><OfferInput label="A" value={aText} setValue={setAText} job={a} /><OfferInput label="B" value={bText} setValue={setBText} job={b} /></div><div className="difference-highlights">{highlights.map((item) => <article key={item.label}><small>{item.label}</small><b>{item.value}</b></article>)}</div><section className="difference-card"><div className="section-title"><div><small>DIFFERENCE</small><h2>条件の違い</h2></div><span>公開データは未接続のため、求人票の記載のみ比較</span></div><div className="difference-table"><div className="table-head"><span>項目</span><b>COMPANY A</b><b>COMPANY B</b></div>{[["会社名", a.company, b.company], ["職種", a.position, b.position], ["給与", a.salary, b.salary], ["固定残業", a.fixedOvertime || "記載なし", b.fixedOvertime || "記載なし"], ["勤務時間", a.workingHours, b.workingHours], ["年間休日", a.holidays, b.holidays]].map(([label, av, bv]) => <div className="table-row" key={label}><span>{label}</span><b>{av || "未記載"}</b><b>{bv || "未記載"}</b></div>)}</div></section><section className="priority-card"><small>YOUR PRIORITY</small><h2>あなたは何を重視しますか？</h2><p>大切な順にタップしてください。選んだ順番を面接準備に使えます。</p>{priorities.length > 0 && <ol className="priority-order">{priorities.map((item) => <li key={item}>{item}</li>)}</ol>}<div>{["給与の高さ", "働く時間", "休日", "働く場所", "長く働けること", "雇用の安定性"].map((item) => <button key={item} className={priorities.includes(item) ? "selected" : ""} onClick={() => toggle(item)}>{item}<span>{priorities.includes(item) ? priorities.indexOf(item) + 1 : "＋"}</span></button>)}</div></section></div>;
+  return <div className="view"><header className="view-header"><div><p className="kicker"><span /> OFFER COMPARE</p><h1>2つ選ぶだけで、<br />違いが分かる。</h1><p>どちらが良いかは決めず、求人票と確認済みの公開値を同じ口径で並べます。</p></div></header>{records.some((record) => !record.deleted && !record.archived) && <div className="compare-picker"><label><span>COMPANY A</span><select value={selectedA} onChange={(event) => choose("a", event.target.value)}><option value="">新しい求人を入力</option>{records.filter((r) => !r.deleted && !r.archived).map((r) => <option value={r.id} key={r.id}>{r.job.company} / {r.job.position}</option>)}</select></label><label><span>COMPANY B</span><select value={selectedB} onChange={(event) => choose("b", event.target.value)}><option value="">新しい求人を入力</option>{records.filter((r) => !r.deleted && !r.archived).map((r) => <option value={r.id} key={r.id}>{r.job.company} / {r.job.position}</option>)}</select></label></div>}<div className="compare-inputs"><OfferInput label="A" value={aText} setValue={setAText} job={a} /><OfferInput label="B" value={bText} setValue={setBText} job={b} /></div><div className="difference-highlights">{highlights.map((item) => <article key={item.label}><small>{item.label}</small><b>{item.value}</b></article>)}</div><section className="difference-card"><div className="section-title"><div><small>DIFFERENCE</small><h2>条件の違い</h2></div><span>法人照合できた数値だけを公開データとして表示</span></div><div className="difference-table"><div className="table-head"><span>項目</span><b>COMPANY A</b><b>COMPANY B</b></div>{[["会社名", a.company, b.company], ["法人照合", recordA?.companyMatch ? "確認済み" : "未照合", recordB?.companyMatch ? "確認済み" : "未照合"], ["職種", a.position, b.position], ["給与", a.salary, b.salary], ["固定残業", a.fixedOvertime || "記載なし", b.fixedOvertime || "記載なし"], ["公開平均残業", publicOvertimeA, publicOvertimeB], ["勤務時間", a.workingHours, b.workingHours], ["年間休日", a.holidays, b.holidays]].map(([label, av, bv]) => <div className="table-row" key={label}><span>{label}</span><b>{av || "未記載"}</b><b>{bv || "未記載"}</b></div>)}</div></section><section className="priority-card"><small>YOUR PRIORITY</small><h2>あなたは何を重視しますか？</h2><p>大切な順にタップしてください。選んだ順番を面接準備に使えます。</p>{priorities.length > 0 && <ol className="priority-order">{priorities.map((item) => <li key={item}>{item}</li>)}</ol>}<div>{["給与の高さ", "働く時間", "休日", "働く場所", "長く働けること", "雇用の安定性"].map((item) => <button key={item} className={priorities.includes(item) ? "selected" : ""} onClick={() => toggle(item)}>{item}<span>{priorities.includes(item) ? priorities.indexOf(item) + 1 : "＋"}</span></button>)}</div></section></div>;
 }
 
 function jobToText(job: JobData) { return [job.company, job.position, job.salary, job.fixedOvertime, job.workingHours, job.holidays, job.location, job.employment, job.benefits, job.description, ...job.claims].filter(Boolean).join("\n"); }
@@ -620,5 +775,5 @@ function OfferInput({ label, value, setValue, job }: { label: string; value: str
 }
 
 function SourcesView() {
-  return <div className="view"><header className="view-header"><div><p className="kicker"><span /> DATA SOURCES</p><h1>どの情報を、<br />どこから見ているか。</h1><p>公開データを使った項目には、出典・年度・取得範囲を表示します。</p></div></header><div className="source-cards">{sourceItems.map((source, index) => <article key={source.name}><span>0{index + 1}</span><div><small>SOURCE</small><h2>{source.name}</h2></div><p>{source.about}</p><b>{source.owner}</b></article>)}</div><section className="source-policy"><div><small>DATA POLICY</small><h2>データがないときは、<br />「未公開」と表示します。</h2></div><p>数値を推測したり、似た名前の企業の情報を自動で使用したりしません。比較に使う企業は、必ずユーザーが確認します。</p></section></div>;
+  return <div className="view"><header className="view-header"><div><p className="kicker"><span /> DATA SOURCES</p><h1>どの情報を、<br />どこから見ているか。</h1><p>公開データを使った項目には、出典・年度・取得範囲を表示します。</p></div></header><div className="source-cards">{sourceItems.map((source, index) => <article key={source.name}><span>0{index + 1}</span><div><small>SOURCE</small><h2>{source.name}</h2></div><p>{source.about}</p>{source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.owner} ↗</a> : <b>{source.owner}</b>}</article>)}</div><section className="source-policy"><div><small>DATA POLICY</small><h2>データがないときは、<br />「未公開」と表示します。</h2></div><p>数値をAIで補ったり、似た名前の企業の情報を自動で使用したりしません。法人番号と所在地をユーザーが確認し、数値ごとに出典と取得日を残します。</p></section></div>;
 }

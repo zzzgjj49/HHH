@@ -2,31 +2,58 @@ import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 
-async function render() {
+async function request(path = "/") {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
   const { default: worker } = await import(workerUrl.href);
   return worker.fetch(
-    new Request("http://localhost/", { headers: { accept: "text/html" } }),
+    new Request(`http://localhost${path}`, { headers: { accept: path.startsWith("/api/") ? "application/json" : "text/html" } }),
     { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
     { waitUntil() {}, passThroughOnException() {} },
   );
 }
 
 test("renders the simplified JOB X-RAY entry flow", async () => {
-  const response = await render();
+  const response = await request();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
   assert.match(html, /<title>JOB X-RAY/);
   assert.match(html, /求人票を/);
-  assert.match(html, /入れてください/);
+  assert.match(html, /見えない条件まで/);
+  assert.match(html, /OPEN DATA × QWEN AI/);
+  assert.match(html, /雇用法人を確認/);
   assert.match(html, /求人票を撮影/);
   assert.match(html, /内容を貼り付け/);
   assert.match(html, /スキャン/);
   assert.match(html, /記録/);
   assert.match(html, /面接/);
   assert.doesNotMatch(html, /JOB TRANSPARENCY|Your site is taking shape|codex-preview/);
+});
+
+test("ships the evidence-first award flow", async () => {
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const companyRoute = await readFile(new URL("../app/api/company/route.ts", import.meta.url), "utf8");
+  assert.match(page, /fetch\(`\/api\/company/);
+  assert.match(page, /三層X-RAY/);
+  assert.match(page, /東京都の労働相談の状況/);
+  assert.match(page, /やさしい日本語/);
+  assert.match(page, /面接モード/);
+  assert.match(page, /未照合/);
+  assert.match(companyRoute, /process\.env\.GBIZINFO_API_TOKEN/);
+  assert.match(companyRoute, /X-hojinInfo-api-token/);
+  assert.match(companyRoute, /\/workplace\?metadata_flg=false/);
+  assert.match(companyRoute, /month_average_predetermined_overtime_hours/);
+  assert.doesNotMatch(companyRoute, /DTcLxzo1lZaUYaQPVdSRxdS4MzlXNCs4/);
+});
+
+test("company lookup fails safely when the official token is unavailable", async () => {
+  const response = await request("/api/company?name=%E6%A0%AA%E5%BC%8F%E4%BC%9A%E7%A4%BE%E3%83%86%E3%82%B9%E3%83%88");
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.deepEqual(payload.candidates, []);
+  assert.equal(payload.configured, false);
+  assert.match(payload.message, /未照合/);
 });
 
 test("keeps local records compatible across product updates", async () => {
