@@ -21,7 +21,7 @@ test("renders the simplified JOB X-RAY entry flow", async () => {
   assert.match(html, /<title>JOB X-RAY/);
   assert.match(html, /求人票を/);
   assert.match(html, /見えない条件まで/);
-  assert.match(html, /OPEN DATA × QWEN AI/);
+  assert.match(html, /OPEN DATA × AI ANALYSIS/);
   assert.match(html, /雇用法人を確認/);
   assert.match(html, /求人票を撮影/);
   assert.match(html, /内容を貼り付け/);
@@ -83,13 +83,14 @@ test("ships one current web app manifest", async () => {
   await assert.rejects(access(new URL("../app/_sites-preview", import.meta.url)));
 });
 
-test("keeps the Qwen key on the server and provides an AI fallback", async () => {
+test("keeps the AI key on the server and provides an AI fallback", async () => {
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   const route = await readFile(new URL("../app/api/analyze/route.ts", import.meta.url), "utf8");
   const exampleEnv = await readFile(new URL("../.env.example", import.meta.url), "utf8");
   assert.match(page, /fetch\("\/api\/analyze"/);
   assert.match(page, /parseJob\(text\)/);
-  assert.match(page, /QWEN 3\.8 MAX/);
+  assert.match(page, /AI ANALYSIS/);
+  assert.doesNotMatch(page, /QWEN|千問|Alibaba Cloud|Model Studio/i);
   assert.match(page, /URLを貼り付け/);
   assert.match(page, /URLからAI解析する/);
   assert.match(route, /process\.env\.DASHSCOPE_API_KEY/);
