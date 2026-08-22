@@ -39,6 +39,7 @@ type ResearchFinding = {
 const MAX_TEXT_LENGTH = 40_000;
 const MAX_IMAGE_LENGTH = 8_000_000;
 const MAX_PAGE_BYTES = 1_500_000;
+const REQUEST_BUDGET_MS = 48_000;
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_REQUESTS_PER_WINDOW = 8;
 const requestWindows = new Map<string, { count: number; resetAt: number }>();
@@ -142,7 +143,7 @@ function htmlToReadableText(html: string) {
 async function fetchJobPage(value: string) {
   let url = validatePublicUrl(value);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 18_000);
+  const timeout = setTimeout(() => controller.abort(), 10_000);
   try {
     for (let redirect = 0; redirect <= 3; redirect += 1) {
       const response = await fetch(url, {
@@ -247,7 +248,7 @@ function normalizeResult(value: unknown) {
         if (!url) return [];
         const kind = ["official", "public", "news", "other"].includes(String(source.kind)) ? source.kind as ResearchSource["kind"] : "other";
         return [{ title: asString(source.title, 180) || new URL(url).hostname, url, kind, publishedAt: asString(source.publishedAt, 40) }];
-      }).filter((source, index, all) => all.findIndex((candidate) => candidate.url === source.url) === index).slice(0, 10)
+      }).filter((source, index, all) => all.findIndex((candidate) => candidate.url === source.url) === index).slice(0, 6)
     : [];
   const findings: ResearchFinding[] = Array.isArray(rawResearch.findings)
     ? rawResearch.findings.flatMap((item) => {
@@ -265,7 +266,7 @@ function normalizeResult(value: unknown) {
           sourceTitle: asString(finding.sourceTitle, 180) || new URL(sourceUrl).hostname,
           sourceUrl,
         }];
-      }).slice(0, 8)
+      }).slice(0, 5)
     : [];
   return {
     job,
@@ -283,7 +284,7 @@ function normalizeResult(value: unknown) {
   };
 }
 
-async function requestCompletion(baseUrl: string, apiKey: string, payload: Record<string, unknown>, timeoutMs = 70_000) {
+async function requestCompletion(baseUrl: string, apiKey: string, payload: Record<string, unknown>, timeoutMs = 40_000) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -314,11 +315,11 @@ async function verifyResearchLinks<T extends ReturnType<typeof normalizeResult>>
   const urls = [...new Set([
     ...analysis.research.sources.map((source) => source.url),
     ...analysis.research.findings.map((finding) => finding.sourceUrl),
-  ])].slice(0, 12);
+  ])].slice(0, 8);
   const sourceKinds = new Map(analysis.research.sources.map((source) => [source.url, source.kind]));
   const checks = await Promise.all(urls.map(async (url) => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 7_000);
+    const timeout = setTimeout(() => controller.abort(), 3_500);
     try {
       const response = await fetch(url, { method: "HEAD", redirect: "manual", headers: { "User-Agent": "JOB-X-RAY/1.0" }, signal: controller.signal });
       const directlyReachable = response.status >= 200 && response.status < 400;
@@ -347,6 +348,7 @@ export async function POST(request: Request) {
   }
 
   try {
+    const startedAt = Date.now();
     const contentLength = Number(request.headers.get("content-length") || 0);
     if (contentLength > MAX_IMAGE_LENGTH + 100_000) {
       return Response.json({ error: "画像サイズが大きすぎます。8MB以下の画像を選んでください。" }, { status: 413 });
@@ -375,7 +377,7 @@ export async function POST(request: Request) {
 JSON形式:
 {"job":{"company":"","position":"","salary":"","fixedOvertime":"","workingHours":"","holidays":"","location":"","employment":"","benefits":"","description":"","claims":[]},"summary":"求人と調査結果の要約を2文以内","confidence":0,"insights":[{"severity":"attention|missing|positive","title":"","evidence":"求人票の根拠表現","reason":"求職者が確認する理由","question":"面接でそのまま使える丁寧な質問"}],"questions":["特に重要な質問"],"research":{"summary":"何を調べ、何が分かったかを3文以内","findings":[{"category":"法人|事業|働き方|採用|ニュース","title":"調査で分かったこと","fact":"確認できた具体的な事実","whyItMatters":"求職者にとっての意味","sourceTitle":"ページ名","sourceUrl":"https://..."}],"sources":[{"title":"ページ名","url":"https://...","kind":"official|public|news|other","publishedAt":"公開日または空文字"}]}}
 
-insightsは重要順に3〜6件、questionsは重複なしで3〜6件、research.findingsは重要順に3〜8件、sourcesは重複なしで最大10件。positiveは数値などの条件が明確な場合だけ使ってください。固定残業代は金額・対象時間・超過分支給の3点を確認してください。給与の幅、試用期間、休日、勤務場所、雇用形態、業務範囲に曖昧さがあれば指摘してください。東京都の2025年労働相談公開データで上位だった「職場の嫌がらせ、退職、労働契約、解雇、休職・復職」のうち、入力された求人と関係するものがあれば質問の優先順位に反映してください。`;
+insightsは重要順に3〜5件、questionsは重複なしで3〜5件、research.findingsは重要順に3〜5件、sourcesは重複なしで最大6件。positiveは数値などの条件が明確な場合だけ使ってください。固定残業代は金額・対象時間・超過分支給の3点を確認してください。給与の幅、試用期間、休日、勤務場所、雇用形態、業務範囲に曖昧さがあれば指摘してください。東京都の2025年労働相談公開データで上位だった「職場の嫌がらせ、退職、労働契約、解雇、休職・復職」のうち、入力された求人と関係するものがあれば質問の優先順位に反映してください。`;
 
     let investigationInput = text;
     if (validImage) {
@@ -389,21 +391,22 @@ insightsは重要順に3〜6件、questionsは重複なしで3〜6件、research
         enable_thinking: false,
         temperature: 0,
         max_tokens: 1200,
-      }, 55_000);
+      }, 18_000);
       const extracted = normalizeResult(await completionJson(extraction));
       investigationInput = `画像から抽出した求人情報です。これを手掛かりに会社と求人をWeb調査してください。\n${JSON.stringify(extracted.job)}`;
     }
 
+    const remainingMs = Math.max(10_000, Math.min(38_000, REQUEST_BUDGET_MS - (Date.now() - startedAt) - 4_000));
     const upstream = await requestCompletion(baseUrl, apiKey, {
       model,
       messages: [{ role: "system", content: instructions }, { role: "user", content: `次の情報を手掛かりに自動調査してください。${fetchedPage ? `求人取得元: ${fetchedPage.finalUrl}\n` : ""}${investigationInput}` }],
       response_format: { type: "json_object" },
       enable_search: true,
-      search_options: { forced_search: true, search_strategy: "max" },
+      search_options: { forced_search: true, search_strategy: "turbo" },
       enable_thinking: false,
       temperature: 0.1,
-      max_tokens: 4200,
-    });
+      max_tokens: 3000,
+    }, remainingMs);
     const analysis = await verifyResearchLinks(normalizeResult(await completionJson(upstream)));
     return Response.json({ analysis, sourceUrl: fetchedPage?.finalUrl || "" }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

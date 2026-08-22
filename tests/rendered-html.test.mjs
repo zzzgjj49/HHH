@@ -104,8 +104,12 @@ test("keeps the AI key on the server and provides an AI fallback", async () => {
   assert.match(route, /sourceUrl/);
   assert.match(route, /enable_search: true/);
   assert.match(route, /forced_search: true/);
+  assert.match(route, /search_strategy: "turbo"/);
+  assert.match(route, /REQUEST_BUDGET_MS/);
   assert.match(route, /verifyResearchLinks/);
   assert.match(route, /research\.findings/);
+  assert.match(page, /go\("report"\)/);
+  assert.doesNotMatch(page, /go\("review"\)/);
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
   assert.doesNotMatch(page, /DASHSCOPE_API_KEY|sk-ws-/);
   assert.doesNotMatch(route, /sk-ws-/);
