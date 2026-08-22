@@ -13,21 +13,22 @@ async function request(path = "/") {
   );
 }
 
-test("renders the simplified JOB X-RAY entry flow", async () => {
+test("renders the one-step automatic research flow", async () => {
   const response = await request();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
   assert.match(html, /<title>JOB X-RAY/);
-  assert.match(html, /求人票を/);
-  assert.match(html, /見えない条件まで/);
-  assert.match(html, /OPEN DATA × AI ANALYSIS/);
-  assert.match(html, /雇用法人を確認/);
-  assert.match(html, /求人票を撮影/);
-  assert.match(html, /内容を貼り付け/);
-  assert.match(html, /スキャン/);
+  assert.match(html, /求人情報を渡すだけ/);
+  assert.match(html, /調査は、全部こちらで/);
+  assert.match(html, /AUTOMATIC JOB RESEARCH/);
+  assert.match(html, /会社名・文章/);
+  assert.match(html, /この求人を自動調査する/);
+  assert.match(html, /AIがWebを調査/);
+  assert.match(html, /調査/);
   assert.match(html, /記録/);
   assert.match(html, /面接/);
+  assert.doesNotMatch(html, /重要なところだけ、|雇用する法人を確認/);
   assert.doesNotMatch(html, /JOB TRANSPARENCY|Your site is taking shape|codex-preview/);
 });
 
@@ -89,10 +90,10 @@ test("keeps the AI key on the server and provides an AI fallback", async () => {
   const exampleEnv = await readFile(new URL("../.env.example", import.meta.url), "utf8");
   assert.match(page, /fetch\("\/api\/analyze"/);
   assert.match(page, /parseJob\(text\)/);
-  assert.match(page, /AI ANALYSIS/);
+  assert.match(page, /AUTOMATIC JOB RESEARCH/);
   assert.doesNotMatch(page, /QWEN|千問|Alibaba Cloud|Model Studio/i);
-  assert.match(page, /URLを貼り付け/);
-  assert.match(page, /URLからAI解析する/);
+  assert.match(page, /この求人を自動調査する/);
+  assert.match(page, /WEB RESEARCH COMPLETE/);
   assert.match(route, /process\.env\.DASHSCOPE_API_KEY/);
   assert.match(route, /qwen3\.8-max/);
   assert.match(route, /response_format/);
@@ -101,6 +102,10 @@ test("keeps the AI key on the server and provides an AI fallback", async () => {
   assert.match(route, /redirect: "manual"/);
   assert.match(route, /MAX_PAGE_BYTES/);
   assert.match(route, /sourceUrl/);
+  assert.match(route, /enable_search: true/);
+  assert.match(route, /forced_search: true/);
+  assert.match(route, /verifyResearchLinks/);
+  assert.match(route, /research\.findings/);
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
   assert.doesNotMatch(page, /DASHSCOPE_API_KEY|sk-ws-/);
   assert.doesNotMatch(route, /sk-ws-/);

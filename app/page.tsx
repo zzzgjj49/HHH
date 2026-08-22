@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-type View = "dashboard" | "home" | "review" | "report" | "questions" | "history" | "interviews" | "compare" | "sources" | "settings";
+type View = "dashboard" | "home" | "report" | "questions" | "history" | "interviews" | "compare" | "sources" | "settings";
 type ReportTab = "checks" | "public" | "time";
 type Tone = "green" | "yellow" | "gray";
 type InputMode = "text" | "image" | "url";
@@ -38,11 +38,36 @@ type AiInsight = {
   question: string;
 };
 
+type ResearchSource = {
+  title: string;
+  url: string;
+  kind: "official" | "public" | "news" | "other";
+  publishedAt: string;
+};
+
+type ResearchFinding = {
+  category: string;
+  title: string;
+  fact: string;
+  whyItMatters: string;
+  sourceTitle: string;
+  sourceUrl: string;
+};
+
+type ResearchResult = {
+  status: "completed" | "limited";
+  summary: string;
+  checkedAt: string;
+  findings: ResearchFinding[];
+  sources: ResearchSource[];
+};
+
 type AiAnalysis = {
   summary: string;
   confidence: number;
   insights: AiInsight[];
   questions: string[];
+  research?: ResearchResult;
 };
 
 type JobData = {
@@ -146,7 +171,8 @@ const sourceItems = [
   { name: "しょくばらぼ", owner: "厚生労働省", about: "残業時間、勤続年数、育児休業などの職場情報", url: "https://shokuba.mhlw.go.jp/" },
   { name: "GビズINFO", owner: "経済産業省", about: "法人番号、正式名称、本社所在地と職場情報の結合", url: "https://info.gbiz.go.jp/" },
   { name: "東京都の労働相談の状況", owner: "東京都産業労働局", about: "都内の労働相談テーマと件数を、確認質問の優先順位に活用", url: "https://www.sangyo-rodo.metro.tokyo.lg.jp/data/koyou/soudan/r7" },
-  { name: "求人票", owner: "ユーザー入力", about: "企業が記載した給与、勤務条件、仕事内容。AIは抽出と質問作成に限定", url: "" },
+  { name: "Web自動調査", owner: "公開Webページ", about: "会社公式サイト、採用ページ、公的資料、信頼できる報道を検索し、確認できたURLを表示", url: "" },
+  { name: "求人票", owner: "ユーザー入力", about: "企業が記載した給与、勤務条件、仕事内容。外部情報とは分けて表示", url: "" },
 ];
 
 const applicationLabels: Record<SavedAnalysis["applicationStatus"], string> = {
@@ -187,6 +213,10 @@ function createId() {
   return `jx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function comparableCompanyName(value: string) {
+  return value.toLowerCase().replace(/[（(].*?[）)]/g, "").replace(/株式会社|合同会社|有限会社|inc\.?|ltd\.?|co\.?/gi, "").replace(/[\s・.,，。]/g, "");
+}
+
 function normalizeJob(value: unknown): JobData {
   const raw = value && typeof value === "object" ? value as Partial<JobData> : {};
   return {
@@ -210,6 +240,44 @@ function normalizeSourceUrl(value: unknown) {
     const url = new URL(value);
     return ["http:", "https:"].includes(url.protocol) ? url.toString() : "";
   } catch { return ""; }
+}
+
+function normalizeResearch(value: unknown): ResearchResult | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Partial<ResearchResult>;
+  const sources: ResearchSource[] = Array.isArray(raw.sources) ? raw.sources.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const source = item as Partial<ResearchSource>;
+    const url = normalizeSourceUrl(source.url);
+    if (!url) return [];
+    return [{
+      title: typeof source.title === "string" ? source.title : new URL(url).hostname,
+      url,
+      kind: ["official", "public", "news", "other"].includes(String(source.kind)) ? source.kind as ResearchSource["kind"] : "other",
+      publishedAt: typeof source.publishedAt === "string" ? source.publishedAt : "",
+    }];
+  }).slice(0, 10) : [];
+  const findings: ResearchFinding[] = Array.isArray(raw.findings) ? raw.findings.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const finding = item as Partial<ResearchFinding>;
+    const sourceUrl = normalizeSourceUrl(finding.sourceUrl);
+    if (typeof finding.title !== "string" || typeof finding.fact !== "string" || !sourceUrl) return [];
+    return [{
+      category: typeof finding.category === "string" ? finding.category : "企業情報",
+      title: finding.title,
+      fact: finding.fact,
+      whyItMatters: typeof finding.whyItMatters === "string" ? finding.whyItMatters : "",
+      sourceTitle: typeof finding.sourceTitle === "string" ? finding.sourceTitle : new URL(sourceUrl).hostname,
+      sourceUrl,
+    }];
+  }).slice(0, 8) : [];
+  return {
+    status: findings.length || sources.length ? "completed" : "limited",
+    summary: typeof raw.summary === "string" ? raw.summary : "",
+    checkedAt: typeof raw.checkedAt === "string" ? raw.checkedAt : "",
+    findings,
+    sources,
+  };
 }
 
 function normalizePublicMetrics(value: unknown): PublicMetric[] {
@@ -262,6 +330,7 @@ function normalizeRecords(value: unknown): SavedAnalysis[] {
       confidence: typeof aiRaw.confidence === "number" ? Math.max(0, Math.min(100, aiRaw.confidence)) : 0,
       insights: Array.isArray(aiRaw.insights) ? aiRaw.insights.filter((insight): insight is AiInsight => Boolean(insight && typeof insight === "object" && typeof insight.title === "string" && typeof insight.question === "string")) : [],
       questions: Array.isArray(aiRaw.questions) ? aiRaw.questions.filter((question): question is string => typeof question === "string") : [],
+      research: normalizeResearch(aiRaw.research),
     } : undefined;
     return [{
       version: 3,
@@ -352,6 +421,7 @@ function recordText(record: SavedAnalysis) {
     ...(record.sourceUrl ? [`求人URL: ${record.sourceUrl}`] : []),
     ...(record.companyMatch ? [`確認法人: ${record.companyMatch.name}`, `法人番号: ${record.companyMatch.corporateNumber}`, `本社所在地: ${record.companyMatch.location || "未公開"}`] : ["確認法人: 未照合"]),
     ...(record.publicMetrics?.length ? ["", "公開データ", ...record.publicMetrics.map((metric) => `${metric.label}: ${metric.value} / ${metric.year} / ${metric.source}`)] : []),
+    ...(record.aiAnalysis?.research?.findings.length ? ["", "Web調査", ...record.aiAnalysis.research.findings.map((finding) => `${finding.title}: ${finding.fact}\n出典: ${finding.sourceTitle} ${finding.sourceUrl}`)] : []),
     "",
     "面接で確認すること",
     ...record.questions.map((question, index) => `${index + 1}. ${question}`),
@@ -384,6 +454,7 @@ export default function Home() {
   const [aiAnalysis, setAiAnalysis] = useState<AiAnalysis>();
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
+  const [researchStage, setResearchStage] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -425,11 +496,17 @@ export default function Home() {
   const go = (next: View) => { setView(next); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const startReview = async () => {
     setAiLoading(true);
+    setResearchStage(0);
     setAiError("");
     setSourceUrl("");
     setIsDemo(false);
     setCompanyMatch(undefined);
     setPublicMetrics([]);
+    const stageTimers = [
+      window.setTimeout(() => setResearchStage(1), 1800),
+      window.setTimeout(() => setResearchStage(2), 6500),
+      window.setTimeout(() => setResearchStage(3), 13000),
+    ];
     try {
       const imageDataUrl = inputMode === "image" ? await blobUrlToDataUrl(imageUrl) : undefined;
       const requestBody = inputMode === "image" ? { imageDataUrl } : inputMode === "url" ? { url } : { text };
@@ -441,16 +518,48 @@ export default function Home() {
       const payload = await response.json() as { analysis?: AiAnalysis & { job: JobData }; sourceUrl?: string; error?: string };
       if (!response.ok || !payload.analysis) throw new Error(payload.error || "AI解析に失敗しました。");
       const analysis = payload.analysis;
-      setJob(normalizeJob(analysis.job));
+      const nextJob = normalizeJob(analysis.job);
+      const nextSourceUrl = normalizeSourceUrl(payload.sourceUrl);
+      let match: CompanyMatch | undefined;
+      if (nextJob.company) {
+        try {
+          const params = new URLSearchParams({ name: nextJob.company, location: nextJob.location });
+          const companyResponse = await fetch(`/api/company?${params}`);
+          const companyPayload = await companyResponse.json() as { candidates?: CompanyMatch[] };
+          const candidates = Array.isArray(companyPayload.candidates) ? companyPayload.candidates.map((candidate) => ({ ...candidate, metrics: normalizePublicMetrics(candidate.metrics) })) : [];
+          const expected = comparableCompanyName(nextJob.company);
+          match = candidates.find((candidate) => comparableCompanyName(candidate.name) === expected) || (candidates.length === 1 ? candidates[0] : undefined);
+        } catch { /* Web research remains available when the public registry is temporarily unavailable. */ }
+      }
+      const now = new Date().toISOString();
+      const id = createId();
+      const metrics = match?.metrics || [];
+      const record: SavedAnalysis = {
+        version: 3, id, job: nextJob, sourceText: inputMode === "text" ? text : "", sourceUrl: nextSourceUrl || (inputMode === "url" ? normalizeSourceUrl(url) : ""), isDemo: false,
+        createdAt: now, updatedAt: now, favorite: false, archived: false, deleted: false, tags: [], notes: "", interviewDate: "", interviewStatus: "not_scheduled", applicationStatus: "interested",
+        questions: analysis.questions.length ? analysis.questions : defaultQuestions(nextJob), answers: {}, aiAnalysis: analysis, companyMatch: match, publicMetrics: metrics,
+      };
+      setResearchStage(3);
+      setJob(nextJob);
       setAiAnalysis(analysis);
-      setSourceUrl(normalizeSourceUrl(payload.sourceUrl));
+      setSourceUrl(record.sourceUrl || "");
+      setCompanyMatch(match);
+      setPublicMetrics(metrics);
+      setRecords((items) => [record, ...items]);
+      setCurrentRecordId(id);
+      setCompanyConfirmed(true);
+      localStorage.removeItem(DRAFT_KEY);
+      go("report");
     } catch (error) {
       setJob(inputMode === "text" ? parseJob(text) : emptyJob);
       setAiAnalysis(undefined);
-      setAiError(error instanceof Error ? error.message : "AI解析に失敗しました。重要項目を手入力してください。");
+      const message = error instanceof Error ? error.message : "自動調査を完了できませんでした。";
+      setAiError(message === "Failed to fetch" ? "通信が途中で切れました。入力内容は残っています。もう一度「自動調査」を押してください。" : message);
+      go("home");
     } finally {
+      stageTimers.forEach((timer) => window.clearTimeout(timer));
       setAiLoading(false);
-      go("review");
+      setResearchStage(0);
     }
   };
   const startDemo = () => { setText(demoText); setUrl(""); setSourceUrl(""); setJob(demoJob); setAiAnalysis(undefined); setAiError(""); setIsDemo(true); setCompanyMatch(demoCompanyMatch); setPublicMetrics(demoMetrics); setCompanyConfirmed(true); setCurrentRecordId(""); go("report"); };
@@ -489,7 +598,7 @@ export default function Home() {
 
   const navItems: { key: View; label: string; icon: string }[] = [
     { key: "dashboard", label: "ワークスペース", icon: "▦" },
-    { key: "home", label: "新規分析", icon: "◇" },
+    { key: "home", label: "自動調査", icon: "◇" },
     { key: "history", label: "履歴", icon: "◷" },
     { key: "report", label: "レポート", icon: "◫" },
     { key: "compare", label: "求人比較", icon: "↔" },
@@ -513,8 +622,7 @@ export default function Home() {
 
       <main className="app-main">
         {view === "dashboard" && <DashboardView records={records} onNew={newAnalysis} onOpen={openRecord} onGo={go} />}
-        {view === "home" && <HomeView inputMode={inputMode} setInputMode={setInputMode} text={text} setText={setText} url={url} setUrl={setUrl} imageName={imageName} imageUrl={imageUrl} fileInput={fileInput} handleImage={handleImage} startReview={startReview} startDemo={startDemo} aiLoading={aiLoading} />}
-        {view === "review" && <ReviewView job={job} setJob={setJob} imageUrl={imageUrl} inputMode={inputMode} onBack={() => go("home")} onNext={confirmCompany} aiAnalysis={aiAnalysis} aiError={aiError} sourceUrl={sourceUrl} />}
+        {view === "home" && <HomeView inputMode={inputMode} setInputMode={setInputMode} text={text} setText={setText} url={url} setUrl={setUrl} imageName={imageName} imageUrl={imageUrl} fileInput={fileInput} handleImage={handleImage} startReview={startReview} startDemo={startDemo} aiLoading={aiLoading} aiError={aiError} researchStage={researchStage} />}
         {view === "report" && <ReportView job={job} isDemo={isDemo} tab={tab} setTab={setTab} onQuestions={() => go("questions")} copy={copy} copied={copied} record={currentRecord} onUpdate={updateRecord} onNew={newAnalysis} companyMatch={companyMatch} publicMetrics={publicMetrics} />}
         {view === "questions" && <QuestionsView job={job} copy={copy} copied={copied} onBack={() => go("report")} record={currentRecord} onUpdate={updateRecord} />}
         {view === "history" && <HistoryView records={records} onOpen={openRecord} onUpdate={updateRecord} onDuplicate={duplicateRecord} onNew={newAnalysis} />}
@@ -525,7 +633,7 @@ export default function Home() {
       </main>
 
       <nav className="mobile-nav" aria-label="モバイルメニュー">
-        <button className={view === "home" ? "active" : ""} onClick={newAnalysis}><span>◇</span><b>スキャン</b></button>
+        <button className={view === "home" ? "active" : ""} onClick={newAnalysis}><span>◇</span><b>調査</b></button>
         <button className={["dashboard", "history", "report", "questions"].includes(view) ? "active" : ""} onClick={() => go(hasActiveRecords ? "dashboard" : "history")}><span>◷</span><b>記録</b></button>
         <button className={view === "interviews" ? "active" : ""} onClick={() => go("interviews")}><span>◎</span><b>面接</b></button>
       </nav>
@@ -552,17 +660,20 @@ function EmptyPanel({ title, text, action, onAction }: { title: string; text: st
   return <div className="empty-panel"><span>◇</span><h3>{title}</h3><p>{text}</p><button onClick={onAction}>{action} →</button></div>;
 }
 
-function HomeView({ inputMode, setInputMode, text, setText, url, setUrl, imageName, imageUrl, fileInput, handleImage, startReview, startDemo, aiLoading }: {
+function HomeView({ inputMode, setInputMode, text, setText, url, setUrl, imageName, imageUrl, fileInput, handleImage, startReview, startDemo, aiLoading, aiError, researchStage }: {
   inputMode: InputMode; setInputMode: (mode: InputMode) => void; text: string; setText: (value: string) => void; url: string; setUrl: (value: string) => void;
-  imageName: string; imageUrl: string; fileInput: React.RefObject<HTMLInputElement | null>; handleImage: (files: FileList | null) => void; startReview: () => void; startDemo: () => void; aiLoading: boolean;
+  imageName: string; imageUrl: string; fileInput: React.RefObject<HTMLInputElement | null>; handleImage: (files: FileList | null) => void; startReview: () => void; startDemo: () => void; aiLoading: boolean; aiError: string; researchStage: number;
 }) {
   const ready = inputMode === "text" ? Boolean(text.trim()) : inputMode === "url" ? Boolean(url.trim()) : Boolean(imageName);
-  return <div className="view home-view simple-home"><header className="scan-intro"><p className="prism-badge"><i /> OPEN DATA × AI ANALYSIS</p><h1>求人票の<br /><em>見えない条件まで。</em></h1><p>求人票、法人の公開情報、東京の労働データを重ねて、面接で確認すべきことを3つに絞ります。企業の善し悪しは判定しません。</p><button className="sample-link" onClick={startDemo}>60秒の三層X-RAYを体験 →</button></header>
-    <section className="simple-import"><div className="scan-methods"><button className={inputMode === "url" ? "active" : ""} onClick={() => setInputMode("url")}><span>↗</span><div><b>URLを貼り付け</b><small>求人ページをAIが確認</small></div></button><button className={inputMode === "image" ? "active" : ""} onClick={() => setInputMode("image")}><span>▣</span><div><b>求人票を撮影</b><small>スマホのカメラ・画像</small></div></button><button className={inputMode === "text" ? "active" : ""} onClick={() => setInputMode("text")}><span>▤</span><div><b>内容を貼り付け</b><small>求人サイトの文章をコピー</small></div></button></div>
-      <div className="simple-input-card"><div className="card-heading"><div><small>STEP 1 OF 3</small><h2>{inputMode === "text" ? "求人票の内容を貼り付け" : inputMode === "url" ? "求人ページのURLを貼り付け" : "求人票の画像を選択"}</h2></div><span className="secure-badge">AI ANALYSIS</span></div>
-        {inputMode === "text" ? <div className="textarea-wrap"><textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="求人票の内容をそのまま貼り付けてください。" /><span>{text.length.toLocaleString()} 文字</span></div> : inputMode === "url" ? <div className="url-input-wrap"><span>URL</span><input type="url" inputMode="url" value={url} onChange={(event) => setUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && ready && !aiLoading) startReview(); }} placeholder="https://example.com/jobs/123" autoCapitalize="none" autoCorrect="off" /><small>求人詳細が表示されるページのURLを入力してください。ログインが必要なページは読み取れない場合があります。</small></div> : <button className="image-drop" onClick={() => fileInput.current?.click()}><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" capture="environment" onChange={(event) => handleImage(event.target.files)} />{imageUrl ? <img src={imageUrl} alt="選択した求人票" /> : <span className="camera-icon">▣</span>}<strong>{imageName || "求人票を撮影・画像から選択"}</strong><small>{imageName ? "タップして別の画像に変更" : "PNG / JPG / WEBP"}</small></button>}
-        <div className="ai-privacy-note"><b>AI解析について</b><span>入力した求人票は解析のため外部のAIサービスへ送信されます。氏名・住所など不要な個人情報は含めないでください。</span></div>
-        <button className={`primary-button scan-submit ${aiLoading ? "is-loading" : ""}`} disabled={!ready || aiLoading} onClick={startReview}>{aiLoading ? <><i className="loading-dot" />{inputMode === "url" ? "ページを取得して解析中…" : "AIが解析中…"}</> : <>{inputMode === "text" ? "AIで求人票を解析する" : inputMode === "url" ? "URLからAI解析する" : "AIで画像を読み取る"}<span>→</span></>}</button></div><div className="simple-promise"><span>1</span><p><b>条件を自動抽出</b><small>間違いはその場で修正</small></p><i>→</i><span>2</span><p><b>雇用法人を確認</b><small>他社データの誤結合を防止</small></p><i>→</i><span>3</span><p><b>3つの質問が完成</b><small>面接でそのまま使えます</small></p></div>
+  const stages = ["求人情報を読み取る", "会社と公式サイトを検索", "公的資料・ニュースを照合", "証拠付きレポートを作成"];
+  return <div className="view home-view simple-home"><header className="scan-intro"><p className="prism-badge"><i /> AUTOMATIC JOB RESEARCH</p><h1>求人情報を渡すだけ。<br /><em>調査は、全部こちらで。</em></h1><p>会社名だけでも、求人URLでも、スクリーンショットでもOK。JOB X-RAYがWebと公開資料を調べ、出典付きのレポートを自動で作ります。</p><button className="sample-link" onClick={startDemo}>完成レポートのサンプルを見る →</button></header>
+    <section className="simple-import"><div className="scan-methods"><button className={inputMode === "url" ? "active" : ""} onClick={() => setInputMode("url")}><span>↗</span><div><b>求人URL</b><small>ページを読んで自動調査</small></div></button><button className={inputMode === "image" ? "active" : ""} onClick={() => setInputMode("image")}><span>▣</span><div><b>画像・写真</b><small>読み取ってから自動調査</small></div></button><button className={inputMode === "text" ? "active" : ""} onClick={() => setInputMode("text")}><span>▤</span><div><b>会社名・文章</b><small>分かる情報だけでOK</small></div></button></div>
+      <div className="simple-input-card investigation-card"><div className="card-heading"><div><small>GIVE US A CLUE</small><h2>{inputMode === "text" ? "会社名や求人情報を入れる" : inputMode === "url" ? "求人ページのURLを入れる" : "求人票の画像を選ぶ"}</h2></div><span className="secure-badge">WEB RESEARCH</span></div>
+        {inputMode === "text" ? <div className="textarea-wrap"><textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="例：株式会社○○の営業職について調べて\n\n会社名だけ、または求人票の文章をそのまま貼り付けてもOKです。" /><span>{text.length.toLocaleString()} 文字</span></div> : inputMode === "url" ? <div className="url-input-wrap"><span>URL</span><input type="url" inputMode="url" value={url} onChange={(event) => setUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && ready && !aiLoading) startReview(); }} placeholder="https://example.com/jobs/123" autoCapitalize="none" autoCorrect="off" /><small>求人詳細ページを入れるだけで、内容の読み取りと会社調査を続けて行います。</small></div> : <button className="image-drop" onClick={() => fileInput.current?.click()}><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" capture="environment" onChange={(event) => handleImage(event.target.files)} />{imageUrl ? <img src={imageUrl} alt="選択した求人票" /> : <span className="camera-icon">▣</span>}<strong>{imageName || "求人票を撮影・画像から選択"}</strong><small>{imageName ? "この画像を読み取って調査します" : "PNG / JPG / WEBP"}</small></button>}
+        {aiError && !aiLoading && <div className="investigation-error"><span>!</span><div><b>調査を完了できませんでした</b><p>{aiError}</p></div></div>}
+        {aiLoading && <div className="research-progress"><div className="research-orbit"><span>X</span><i /></div><div><small>AUTOMATIC RESEARCH IN PROGRESS</small><h3>{stages[researchStage]}</h3><div className="research-stage-list">{stages.map((stage, index) => <span key={stage} className={index < researchStage ? "done" : index === researchStage ? "active" : ""}><i>{index < researchStage ? "✓" : index + 1}</i>{stage}</span>)}</div><p>通常30〜60秒ほどかかります。この画面のままお待ちください。</p></div></div>}
+        <div className="ai-privacy-note"><b>入力はこれだけ</b><span>不足情報は空欄のまま調査します。個人名・住所など、求人調査に不要な個人情報は入力しないでください。</span></div>
+        <button className={`primary-button scan-submit ${aiLoading ? "is-loading" : ""}`} disabled={!ready || aiLoading} onClick={startReview}>{aiLoading ? <><i className="loading-dot" />自動調査しています…</> : <>この求人を自動調査する<span>→</span></>}</button></div><div className="simple-promise auto-promise"><span>1</span><p><b>あなたが情報を渡す</b><small>会社名だけでもOK</small></p><i>→</i><span>2</span><p><b>AIがWebを調査</b><small>公式・公的資料を優先</small></p><i>→</i><span>3</span><p><b>レポートが完成</b><small>根拠URLまで表示</small></p></div>
     </section>
   </div>;
 }
@@ -620,13 +731,16 @@ function ReportView({ job, isDemo, tab, setTab, onQuestions, copy, copied, recor
   const questions = (record?.questions?.length ? record.questions : defaultQuestions(job)).slice(0, 3);
   const questionReason = (question: string, index: number) => record?.aiAnalysis?.insights.find((insight) => insight.question === question)?.reason || (index === 0 && job.fixedOvertime ? "固定残業代の記載があるため" : index === 1 ? "求人票だけでは部署単位の実態が分からないため" : "入社後のミスマッチを減らすため");
   const hasAi = Boolean(record?.aiAnalysis);
+  const researchCount = record?.aiAnalysis?.research?.findings.length || 0;
   const hasPublic = publicMetrics.some((metric) => metric.status === "published");
-  return <div className="view report-view"><Progress current={3} /><div className="report-company"><div><span className="report-mark">X</span><div><small>YOUR EVIDENCE REPORT</small><h1>{job.company || "企業名未入力"}</h1><p>{job.position || "職種未入力"} · {job.employment || "雇用形態未入力"}</p></div></div><div className="report-company-actions"><span className={isDemo ? "coverage demo" : companyMatch ? "coverage verified" : "coverage"}>{isDemo ? "架空サンプル" : companyMatch ? "法人確認済み" : "法人未照合"}</span>{record && <button className={record.favorite ? "fav active" : "fav"} onClick={() => onUpdate(record.id, { favorite: !record.favorite })}>{record.favorite ? "★ 気になる" : "☆ 気になる"}</button>}</div></div>
+  const hasWebResearch = Boolean(record?.aiAnalysis?.research?.findings.length || record?.aiAnalysis?.research?.sources.length);
+  return <div className="view report-view"><div className="report-company"><div><span className="report-mark">X</span><div><small>YOUR EVIDENCE REPORT</small><h1>{job.company || "企業名未入力"}</h1><p>{job.position || "職種未入力"} · {job.employment || "雇用形態未入力"}</p></div></div><div className="report-company-actions"><span className={isDemo ? "coverage demo" : companyMatch ? "coverage verified" : hasWebResearch ? "coverage researched" : "coverage"}>{isDemo ? "架空サンプル" : companyMatch ? "法人確認済み" : hasWebResearch ? "Web調査済み" : "求人票のみ"}</span>{record && <button className={record.favorite ? "fav active" : "fav"} onClick={() => onUpdate(record.id, { favorite: !record.favorite })}>{record.favorite ? "★ 気になる" : "☆ 気になる"}</button>}</div></div>
     {record && <div className="record-toolbar"><span><i /> この端末に自動保存済み</span><div>{record.sourceUrl && <button onClick={() => window.open(record.sourceUrl, "_blank", "noopener,noreferrer")}>元の求人 ↗</button>}<button onClick={() => copy(recordText(record))}>概要をコピー</button><button onClick={() => downloadText(`job-xray-${record.job.company || "report"}.txt`, recordText(record))}>テキスト書き出し</button><button onClick={() => window.print()}>印刷 / PDF</button><button onClick={onNew}>＋ 新規分析</button></div></div>}
-    <div className={isDemo ? "capability-notice demo" : hasPublic ? "capability-notice verified" : hasAi ? "capability-notice ai" : "capability-notice"}><span>{isDemo ? "SAMPLE" : hasPublic ? "EVIDENCE LINKED" : hasAi ? "AI ANALYSIS" : "現在の確認範囲"}</span><div><b>{isDemo ? "三層X-RAYの表示例です" : hasPublic ? `法人を確認し、${publicMetrics.length}件の公開データを接続しました` : hasAi ? "AIが求人票を整理しました" : "求人票の記載だけを確認しました"}</b><small>{isDemo ? "法人と企業数値は架空。東京都の労働相談データのみ実数です。" : hasPublic ? "数値はAIに作らせず、出典・年度・取得日を一緒に表示します。" : `${record?.aiAnalysis?.summary || "条件と確認ポイントを整理しました。"} 公開データは未照合として扱います。`}</small></div></div>
-    <section className="xray-layers" aria-label="3層のX-RAY分析"><article><span>01</span><small>JOB POST</small><b>求人票の表現</b><p>{job.claims[0] || job.fixedOvertime || "労働条件を抽出"}</p></article><article className={companyMatch ? "active" : "muted"}><span>02</span><small>LEGAL ENTITY</small><b>{companyMatch ? "法人を確認" : "法人は未照合"}</b><p>{companyMatch ? `${companyMatch.name} · ${companyMatch.corporateNumber}` : "他社のデータは使用しません"}</p></article><article className="active tokyo"><span>03</span><small>TOKYO CONTEXT</small><b>都内の相談実態</b><p>2025年の高頻度テーマから質問を補強</p></article></section>
+    <div className={isDemo ? "capability-notice demo" : hasPublic ? "capability-notice verified" : hasAi ? "capability-notice ai" : "capability-notice"}><span>{isDemo ? "SAMPLE" : hasPublic ? "EVIDENCE LINKED" : hasAi ? "WEB RESEARCH" : "現在の確認範囲"}</span><div><b>{isDemo ? "三層X-RAYの表示例です" : hasPublic ? `法人を確認し、${publicMetrics.length}件の公開データを接続しました` : researchCount ? `Webで${researchCount}件の外部情報を確認しました` : hasAi ? "求人と会社を自動調査しました" : "求人票の記載だけを確認しました"}</b><small>{isDemo ? "法人と企業数値は架空。東京都の労働相談データのみ実数です。" : hasPublic ? "数値はAIに作らせず、出典・年度・取得日を一緒に表示します。" : `${record?.aiAnalysis?.summary || "条件と確認ポイントを整理しました。"} 確認できなかった情報は推測で補いません。`}</small></div></div>
+    <section className="xray-layers" aria-label="3層のX-RAY分析"><article><span>01</span><small>JOB POST</small><b>求人票の表現</b><p>{job.claims[0] || job.fixedOvertime || "労働条件を抽出"}</p></article><article className={companyMatch || hasWebResearch ? "active" : "muted"}><span>02</span><small>COMPANY RESEARCH</small><b>{companyMatch ? "法人を確認" : hasWebResearch ? "会社情報をWeb調査" : "会社情報は未確認"}</b><p>{companyMatch ? `${companyMatch.name} · ${companyMatch.corporateNumber}` : hasWebResearch ? "法人番号は未照合・他社の数値は不使用" : "確認できない情報は補いません"}</p></article><article className="active tokyo"><span>03</span><small>TOKYO CONTEXT</small><b>都内の相談実態</b><p>2025年の高頻度テーマから質問を補強</p></article></section>
+    {record?.aiAnalysis?.research && <ResearchPanel research={record.aiAnalysis.research} />}
     <section className="action-first"><div className="action-first-head"><div><small>まず、ここだけ見ればOK</small><h2>面接前に確認したい3つ</h2></div><button onClick={onQuestions}>編集・回答を記録 →</button></div><div className="action-question-list">{questions.map((question, index) => <article key={question}><span>0{index + 1}</span><div><b>{question}</b><small>{questionReason(question, index)}</small></div><button aria-label="質問をコピー" onClick={() => copy(question)}>{copied === question ? "✓" : "コピー"}</button></article>)}</div><button className="primary-button action-record" onClick={onQuestions}>面接の回答を記録する <span>→</span></button></section>
-    <div className="report-summary simple-summary"><div><small>確認カード</small><b>{checks.length}</b><span>証拠と質問を整理</span></div><div><small>公開データ</small><b>{isDemo ? "DEMO" : hasPublic ? publicMetrics.length : "未公開"}</b><span>{isDemo ? "架空の企業データ" : hasPublic ? "出典付きで確認" : "数値は補いません"}</span></div><div className="summary-question"><small>質問</small><b>{questions.length}</b><span>編集・コピーできます</span><button onClick={onQuestions}>質問を見る →</button></div></div>
+    <div className="report-summary simple-summary"><div><small>Web調査</small><b>{isDemo ? "DEMO" : researchCount}</b><span>{researchCount ? "出典リンク付き" : "確認できた情報なし"}</span></div><div><small>法人公開データ</small><b>{isDemo ? "DEMO" : hasPublic ? publicMetrics.length : "—"}</b><span>{isDemo ? "架空の企業データ" : hasPublic ? "公的情報で確認" : "未照合"}</span></div><div className="summary-question"><small>面接質問</small><b>{questions.length}</b><span>編集・コピーできます</span><button onClick={onQuestions}>質問を見る →</button></div></div>
     <LanguageAid job={job} />
     <div className="report-tabs" role="tablist"><button className={tab === "checks" ? "active" : ""} onClick={() => setTab("checks")}>確認ポイント</button><button className={tab === "public" ? "active" : ""} onClick={() => setTab("public")}>公開データ</button><button className={tab === "time" ? "active" : ""} onClick={() => setTab("time")}>給与・時間</button></div>
     {tab === "checks" && <div className="report-section"><div className="section-title"><div><small>CHECK POINTS</small><h2>面接前に確認したいこと</h2></div><StatusLegend /></div><div className="check-list">{checks.map((item, index) => <CheckItem key={`${item.title}-${index}`} {...item} copy={copy} copied={copied} />)}</div></div>}
@@ -634,6 +748,15 @@ function ReportView({ job, isDemo, tab, setTab, onQuestions, copy, copied, recor
     {tab === "time" && <TimeCalculator job={job} />}
     {record && <section className="record-details"><div className="section-title"><div><small>MY NEXT STEP</small><h2>応募・面接の記録</h2></div><span>入力内容は自動保存されます</span></div><div className="record-detail-grid"><label><span>現在の状態</span><select value={record.applicationStatus} onChange={(event) => onUpdate(record.id, { applicationStatus: event.target.value as SavedAnalysis["applicationStatus"] })}><option value="interested">気になる</option><option value="planning">応募予定</option><option value="applied">応募済み</option><option value="interview">面接予定</option><option value="completed">面接済み</option><option value="passed">見送り</option></select></label><label><span>面接日</span><input type="date" value={record.interviewDate} onChange={(event) => onUpdate(record.id, { interviewDate: event.target.value, interviewStatus: event.target.value ? "scheduled" : "not_scheduled", applicationStatus: event.target.value ? "interview" : record.applicationStatus })} /></label><label><span>タグ（任意）</span><input value={record.tags.join("、")} onChange={(event) => onUpdate(record.id, { tags: event.target.value.split(/[,、]/).map((value) => value.trim()).filter(Boolean) })} placeholder="例：本命、リモート" /></label><label className="wide"><span>個人メモ</span><textarea value={record.notes} onChange={(event) => onUpdate(record.id, { notes: event.target.value })} placeholder="志望動機、確認したいこと、面接後の気づきなど" /></label></div></section>}
   </div>;
+}
+
+function ResearchPanel({ research }: { research: ResearchResult }) {
+  const kindLabels: Record<ResearchSource["kind"], string> = { official: "公式", public: "公的資料", news: "報道", other: "参考" };
+  return <section className="web-research-panel"><header><div><small>WEB RESEARCH COMPLETE</small><h2>AIが実際に調べたこと</h2><p>{research.summary || (research.findings.length ? `${research.findings.length}件の外部情報を確認しました。` : "確認できる外部情報が限られていました。")}</p></div><span className={research.status === "completed" ? "complete" : "limited"}><i />{research.status === "completed" ? "調査済み" : "情報限定"}</span></header>
+    {research.findings.length ? <div className="research-findings">{research.findings.map((finding, index) => <article key={`${finding.sourceUrl}-${index}`}><div className="finding-index">{String(index + 1).padStart(2, "0")}</div><div><small>{finding.category}</small><h3>{finding.title}</h3><p>{finding.fact}</p>{finding.whyItMatters && <aside><b>求職者にとって</b><span>{finding.whyItMatters}</span></aside>}<a href={finding.sourceUrl} target="_blank" rel="noreferrer">{finding.sourceTitle}で確認 ↗</a></div></article>)}</div> : <div className="research-empty"><b>外部情報を十分に確認できませんでした</b><p>見つからない情報を推測で補わず、求人票の記載だけでレポートを作成しています。</p></div>}
+    {research.sources.length > 0 && <details className="research-sources"><summary>調査に使ったページを見る <span>{research.sources.length}件 ＋</span></summary><div>{research.sources.map((source) => <a key={source.url} href={source.url} target="_blank" rel="noreferrer"><i>{kindLabels[source.kind]}</i><span><b>{source.title}</b><small>{new URL(source.url).hostname}{source.publishedAt ? ` · ${source.publishedAt}` : ""}</small></span><strong>↗</strong></a>)}</div></details>}
+    <footer>調査日時 {research.checkedAt ? new Date(research.checkedAt).toLocaleString("ja-JP") : "不明"} · 元ページを開いて内容を確認できます</footer>
+  </section>;
 }
 
 type CheckData = { tone: Tone; toneLabel?: string; label: string; title: string; jobValue: string; dataLabel: string; dataValue: string; message: string; question: string; source: string };
