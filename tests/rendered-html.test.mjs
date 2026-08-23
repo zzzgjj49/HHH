@@ -19,8 +19,8 @@ test("renders the graduate-first job check flow", async () => {
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
   assert.match(html, /<title>JOB X-RAY/);
-  assert.match(html, /はじめての就活を、ひとりにしない/);
-  assert.match(html, /見えない条件/);
+  assert.match(html, /BLACK RISK SCAN/);
+  assert.match(html, /ブラックのサイン/);
   assert.match(html, /調べたい求人を入れてください/);
   assert.match(html, /この求人の注意点を調べる/);
   assert.match(html, /保存した求人/);
@@ -34,7 +34,10 @@ test("ships the evidence-first award flow", async () => {
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   const companyRoute = await readFile(new URL("../app/api/company/route.ts", import.meta.url), "utf8");
   assert.match(page, /fetch\(`\/api\/company/);
-  assert.match(page, /求人チェック結果/);
+  assert.match(page, /ブラックリスク × 入社前デューデリジェンス/);
+  assert.match(page, /BLACK RISK SIGNAL/);
+  assert.match(page, /OFFER DUE DILIGENCE/);
+  assert.match(page, /12-POINT OFFER DD/);
   assert.match(page, /求人条件/);
   assert.match(page, /見落としやすいポイント/);
   assert.match(page, /会社の公開情報と証拠を見る/);
@@ -93,7 +96,7 @@ test("keeps the AI key on the server and provides an AI fallback", async () => {
   const exampleEnv = await readFile(new URL("../.env.example", import.meta.url), "utf8");
   assert.match(page, /fetch\("\/api\/analyze"/);
   assert.match(page, /parseJob\(text\)/);
-  assert.match(page, /はじめての就活を、ひとりにしない/);
+  assert.match(page, /BLACK RISK SCAN × OFFER DUE DILIGENCE/);
   assert.doesNotMatch(page, /QWEN|千問|Alibaba Cloud|Model Studio/i);
   assert.match(page, /この求人の注意点を調べる/);
   assert.match(page, /CompanyResearch/);
