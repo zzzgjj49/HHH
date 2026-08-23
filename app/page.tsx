@@ -600,25 +600,20 @@ export default function Home() {
   const duplicateRecord = (record: SavedAnalysis) => { const duplicate = { ...record, version: 3 as const, id: createId(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), favorite: false, archived: false, deleted: false, tags: [...record.tags] }; setRecords((items) => [duplicate, ...items]); openRecord(duplicate); };
 
   const navItems: { key: View; label: string; icon: string }[] = [
-    { key: "dashboard", label: "ワークスペース", icon: "▦" },
-    { key: "home", label: "自動調査", icon: "◇" },
-    { key: "history", label: "履歴", icon: "◷" },
-    { key: "report", label: "レポート", icon: "◫" },
-    { key: "compare", label: "求人比較", icon: "↔" },
-    { key: "interviews", label: "面接ツール", icon: "◎" },
-    { key: "sources", label: "AI調査網", icon: "◈" },
-    { key: "settings", label: "設定", icon: "⚙" },
+    { key: "home", label: "求人を調べる", icon: "◇" },
+    { key: "dashboard", label: "保存した求人", icon: "◷" },
+    { key: "interviews", label: "面接の準備", icon: "◎" },
   ];
   const hasActiveRecords = records.some((record) => !record.deleted && !record.archived);
   return (
     <div className="app-shell">
       <aside className="app-sidebar">
-        <button className="app-brand" onClick={() => go(hasActiveRecords ? "dashboard" : "home")}><span>X</span><div><b>JOB X-RAY</b><small>JOB DATA VIEWER</small></div></button>
+        <button className="app-brand" onClick={() => go(hasActiveRecords ? "dashboard" : "home")}><span>X</span><div><b>JOB X-RAY</b><small>はじめての求人チェック</small></div></button>
         <nav aria-label="メインメニュー">
           {navItems.map((item) => <button key={item.key} className={view === item.key ? "active" : ""} onClick={() => go(item.key)} disabled={item.key === "report" && !companyConfirmed}><span>{item.icon}</span>{item.label}{item.key === "report" && !companyConfirmed && <small>未作成</small>}</button>)}
         </nav>
-        <div className="side-principle"><i /> <div><small>OUR PRINCIPLE</small><b>判断ではなく、<br />確認材料。</b></div></div>
-        <p className="side-note">AIが5系統のWebソースを自律調査。</p>
+        <div className="side-principle"><i /> <div><small>大切なこと</small><b>決めつけず、<br />確かめる。</b></div></div>
+        <p className="side-note">AIは企業の良し悪しを断定しません。</p>
       </aside>
 
       <header className="mobile-header"><button className="app-brand" onClick={() => go(hasActiveRecords ? "dashboard" : "home")}><span>X</span><div><b>JOB X-RAY</b></div></button><small>{records.filter((record) => !record.deleted).length} RECORDS</small></header>
@@ -636,9 +631,9 @@ export default function Home() {
       </main>
 
       <nav className="mobile-nav" aria-label="モバイルメニュー">
-        <button className={view === "home" ? "active" : ""} onClick={newAnalysis}><span>◇</span><b>調査</b></button>
-        <button className={["dashboard", "history", "report", "questions"].includes(view) ? "active" : ""} onClick={() => go(hasActiveRecords ? "dashboard" : "history")}><span>◷</span><b>記録</b></button>
-        <button className={view === "interviews" ? "active" : ""} onClick={() => go("interviews")}><span>◎</span><b>面接</b></button>
+        <button className={view === "home" ? "active" : ""} onClick={newAnalysis}><span>◇</span><b>調べる</b></button>
+        <button className={["dashboard", "history", "report", "questions"].includes(view) ? "active" : ""} onClick={() => go("dashboard")}><span>◷</span><b>保存</b></button>
+        <button className={view === "interviews" ? "active" : ""} onClick={() => go("interviews")}><span>◎</span><b>面接準備</b></button>
       </nav>
     </div>
   );
@@ -669,21 +664,14 @@ function HomeView({ inputMode, setInputMode, text, setText, url, setUrl, imageNa
 }) {
   const ready = inputMode === "text" ? Boolean(text.trim()) : inputMode === "url" ? Boolean(url.trim()) : Boolean(imageName);
   const stages = ["求人情報を読み取る", "AIが5つのソースを並列検索", "企業と証拠リンクをクロスチェック", "応募判断と面接質問を生成"];
-  const targets = [
-    { name: "しょくばらぼ", phase: 1 },
-    { name: "GビズINFO", phase: 1 },
-    { name: "企業公式", phase: 1 },
-    { name: "採用ページ", phase: 1 },
-    { name: "ニュース", phase: 2 },
-  ];
-  return <div className="view home-view simple-home"><header className="scan-intro"><p className="prism-badge"><i /> AI AUTONOMOUS JOB RESEARCH</p><h1>線索は、1つでいい。<br /><em>AIが、全部調べる。</em></h1><p>会社名、求人URL、スクリーンショット。どれか1つを渡せば、AIがしょくばらぼ、GビズINFO、企業公式、採用ページ、ニュースを自動調査します。</p><div className="source-marquee" aria-label="AIが検索する情報源"><span>しょくばらぼ</span><i /> <span>GビズINFO</span><i /> <span>OFFICIAL</span><i /> <span>RECRUIT</span><i /> <span>NEWS</span></div><button className="sample-link" onClick={startDemo}>完成レポートのサンプルを見る →</button></header>
-    <section className="simple-import"><div className="scan-methods"><button className={inputMode === "url" ? "active" : ""} onClick={() => setInputMode("url")}><span>↗</span><div><b>求人URL</b><small>ページを読んで自動調査</small></div></button><button className={inputMode === "image" ? "active" : ""} onClick={() => setInputMode("image")}><span>▣</span><div><b>画像・写真</b><small>読み取ってから自動調査</small></div></button><button className={inputMode === "text" ? "active" : ""} onClick={() => setInputMode("text")}><span>▤</span><div><b>会社名・文章</b><small>分かる情報だけでOK</small></div></button></div>
-      <div className="simple-input-card investigation-card"><div className="card-heading"><div><small>GIVE US A CLUE</small><h2>{inputMode === "text" ? "会社名や求人情報を入れる" : inputMode === "url" ? "求人ページのURLを入れる" : "求人票の画像を選ぶ"}</h2></div><span className="secure-badge">WEB RESEARCH</span></div>
+  return <div className="view home-view graduate-home"><header className="graduate-hero"><div><p className="graduate-kicker"><span>無料</span> はじめての就活を、ひとりにしない。</p><h1>その求人、<br /><em>見えない条件</em>まで<br />確認しましたか？</h1><p>求人票を入れるだけ。AIが会社の公開情報まで調べ、見落としやすい条件と、面接で聞くべきことをやさしく整理します。</p><div className="graduate-proof"><span>✓ 難しい求人用語を説明</span><span>✓ 公開情報と照らし合わせ</span><span>✓ 質問文まで自動作成</span></div></div><aside className="graduate-example"><small>たとえば、こんな見落としを発見</small><article className="attention"><span>!</span><div><b>「残業少なめ」だけでは判断できません</b><p>固定残業45時間分が給与に含まれています。</p></div></article><article><span>?</span><div><b>試用期間の条件が書かれていません</b><p>給与や雇用条件が変わらないか確認が必要です。</p></div></article><button onClick={startDemo}>実際の結果サンプルを見る <span>→</span></button></aside></header>
+    <section className="graduate-start"><div className="graduate-start-heading"><span>01</span><div><h2>調べたい求人を入れてください</h2><p>会社名だけでも始められます。分かる情報だけで大丈夫です。</p></div></div><div className="scan-methods graduate-methods"><button className={inputMode === "text" ? "active" : ""} onClick={() => setInputMode("text")}><span>▤</span><div><b>文章を貼る</b><small>会社名だけでもOK</small></div></button><button className={inputMode === "url" ? "active" : ""} onClick={() => setInputMode("url")}><span>↗</span><div><b>求人URL</b><small>ページを読み取る</small></div></button><button className={inputMode === "image" ? "active" : ""} onClick={() => setInputMode("image")}><span>▣</span><div><b>画像・写真</b><small>スクリーンショット対応</small></div></button></div>
+      <div className="simple-input-card investigation-card graduate-input-card"><div className="card-heading"><div><small>求人情報</small><h2>{inputMode === "text" ? "会社名や求人票の文章を貼り付ける" : inputMode === "url" ? "求人ページのURLを貼り付ける" : "求人票の画像を選ぶ"}</h2></div><span className="secure-badge">約30秒</span></div>
         {inputMode === "text" ? <div className="textarea-wrap"><textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="例：株式会社○○の営業職について調べて\n\n会社名だけ、または求人票の文章をそのまま貼り付けてもOKです。" /><span>{text.length.toLocaleString()} 文字</span></div> : inputMode === "url" ? <div className="url-input-wrap"><span>URL</span><input type="url" inputMode="url" value={url} onChange={(event) => setUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && ready && !aiLoading) startReview(); }} placeholder="https://example.com/jobs/123" autoCapitalize="none" autoCorrect="off" /><small>求人詳細ページを入れるだけで、内容の読み取りと会社調査を続けて行います。</small></div> : <button className="image-drop" onClick={() => fileInput.current?.click()}><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" capture="environment" onChange={(event) => handleImage(event.target.files)} />{imageUrl ? <img src={imageUrl} alt="選択した求人票" /> : <span className="camera-icon">▣</span>}<strong>{imageName || "求人票を撮影・画像から選択"}</strong><small>{imageName ? "この画像を読み取って調査します" : "PNG / JPG / WEBP"}</small></button>}
         {aiError && !aiLoading && <div className="investigation-error"><span>!</span><div><b>調査を完了できませんでした</b><p>{aiError}</p></div></div>}
-        {aiLoading && <div className="research-progress"><div className="research-orbit"><span>AI</span><i /></div><div><small>LIVE RESEARCH AGENT RUNNING</small><h3>{stages[researchStage]}</h3><div className="research-target-grid">{targets.map((target) => { const state = researchStage > target.phase ? "done" : researchStage === target.phase ? "active" : "queued"; return <span key={target.name} className={state}><i>{state === "done" ? "✓" : state === "active" ? "•" : "○"}</i><b>{target.name}</b><small>{state === "done" ? "CHECKED" : state === "active" ? "SEARCHING" : "QUEUED"}</small></span>; })}</div><div className="research-stage-list">{stages.map((stage, index) => <span key={stage} className={index < researchStage ? "done" : index === researchStage ? "active" : ""}><i>{index < researchStage ? "✓" : index + 1}</i>{stage}</span>)}</div><p>AIが検索・読解・照合を自律実行中。確認できたURLだけを証拠として残します。</p></div></div>}
-        <div className="ai-privacy-note"><b>入力はこれだけ</b><span>不足情報は空欄のまま調査します。個人名・住所など、求人調査に不要な個人情報は入力しないでください。</span></div>
-        <button className={`primary-button scan-submit ${aiLoading ? "is-loading" : ""}`} disabled={!ready || aiLoading} onClick={startReview}>{aiLoading ? <><i className="loading-dot" />AIエージェントが調査中…</> : <>AIに全部調べさせる<span>→</span></>}</button></div><div className="simple-promise auto-promise"><span>1</span><p><b>線索を1つ渡す</b><small>会社名だけでもOK</small></p><i>→</i><span>2</span><p><b>AIが複数ソースを走査</b><small>公式・公的資料を優先</small></p><i>→</i><span>3</span><p><b>応募前の答えが完成</b><small>証拠URLと面接質問つき</small></p></div>
+        {aiLoading && <div className="graduate-research-progress"><span className="loading-dot" /><div><b>{stages[researchStage]}</b><p>求人票と公開情報を確認しています。このまま少しお待ちください。</p></div></div>}
+        <div className="ai-privacy-note"><b>安心して使うために</b><span>氏名・住所など、求人調査に不要な個人情報は入力しないでください。</span></div>
+        <button className={`primary-button scan-submit ${aiLoading ? "is-loading" : ""}`} disabled={!ready || aiLoading} onClick={startReview}>{aiLoading ? <><i className="loading-dot" />この求人を調べています…</> : <>この求人の注意点を調べる<span>→</span></>}</button></div><div className="graduate-steps"><article><span>1</span><div><b>求人票を読み取る</b><small>給与・残業・休日などを整理</small></div></article><i>→</i><article><span>2</span><div><b>会社の裏側まで調べる</b><small>公式・公的な公開情報を優先</small></div></article><i>→</i><article><span>3</span><div><b>次に聞くことが分かる</b><small>面接で使える質問を作成</small></div></article></div>
     </section>
   </div>;
 }
@@ -753,6 +741,7 @@ function ReportView({ job, isDemo, onQuestions, copy, copied, record, onUpdate, 
   const knownCount = conditions.filter((item) => item.value).length;
   const missingCount = conditions.length - knownCount;
   const attentionCount = checks.filter((item) => item.tone === "yellow").length;
+  const priorityChecks = [...checks.filter((item) => item.tone === "yellow"), ...checks.filter((item) => item.tone === "gray"), ...checks.filter((item) => item.tone === "green")].slice(0, 3);
   const verdictTone = attentionCount ? "attention" : missingCount ? "incomplete" : "clear";
   const verdictTitle = attentionCount
     ? `応募前に${attentionCount}件、優先して確認してください`
@@ -760,23 +749,20 @@ function ReportView({ job, isDemo, onQuestions, copy, copied, record, onUpdate, 
     ? `${missingCount}項目が未確認です。面接で補えば判断できます`
     : "主要な求人条件を確認できました";
   const verdictText = record?.aiAnalysis?.summary || "求人情報と公開情報を整理し、確認が必要な点を抽出しました。";
-  return <div className="view report-view"><div className="report-company"><div><span className="report-mark">X</span><div><small>JOB X-RAY REPORT</small><h1>{job.company || "企業名未入力"}</h1><p>{job.position || "職種未入力"} · {job.employment || "雇用形態未入力"}</p></div></div><div className="report-company-actions">{record && <button className={record.favorite ? "fav active" : "fav"} onClick={() => onUpdate(record.id, { favorite: !record.favorite })}>{record.favorite ? "★ 気になる" : "☆ 気になる"}</button>}</div></div>
-    {record && <div className="record-toolbar"><span><i /> この端末に自動保存済み</span><div>{record.sourceUrl && <button onClick={() => window.open(record.sourceUrl, "_blank", "noopener,noreferrer")}>元の求人 ↗</button>}<button onClick={() => copy(recordText(record))}>概要をコピー</button><button onClick={() => downloadText(`job-xray-${record.job.company || "report"}.txt`, recordText(record))}>テキスト書き出し</button><button onClick={() => window.print()}>印刷 / PDF</button><button onClick={onNew}>＋ 新規分析</button></div></div>}
-    <section className={`report-verdict ${verdictTone}`}><div><small>調査結果</small><h2>{verdictTitle}</h2><p>{verdictText}</p></div><div className="verdict-numbers"><span><b>{knownCount}</b><small>確認できた条件</small></span><span><b>{missingCount}</b><small>未確認の条件</small></span><span><b>{researchCount}</b><small>外部調査</small></span></div></section>
-    <nav className="report-jump" aria-label="レポート内メニュー"><a href="#conditions">求人条件</a><a href="#risks">重点リスク</a>{research && <a href="#company-research">会社調査</a>}<a href="#next-actions">次にやること</a></nav>
+  return <div className="view report-view graduate-report"><div className="report-company graduate-report-company"><div><span className="report-mark">X</span><div><small>求人チェック結果</small><h1>{job.company || "企業名未入力"}</h1><p>{job.position || "職種未入力"} · {job.employment || "雇用形態未入力"}</p></div></div><div className="report-company-actions">{record && <button className={record.favorite ? "fav active" : "fav"} onClick={() => onUpdate(record.id, { favorite: !record.favorite })}>{record.favorite ? "★ 保存済み" : "☆ 保存する"}</button>}<button className="new-scan-button" onClick={onNew}>別の求人を調べる</button></div></div>
+    <section className={`graduate-verdict ${verdictTone}`}><div className="graduate-verdict-icon">{attentionCount ? "!" : missingCount ? "?" : "✓"}</div><div><small>まず、ここだけ確認してください</small><h2>{verdictTitle}</h2><p>{verdictText}</p><div className="graduate-verdict-facts"><span><b>{attentionCount}</b> 要確認</span><span><b>{missingCount}</b> 未確認</span><span><b>{researchCount}</b> 外部情報</span></div></div></section>
 
-    <section className="report-block" id="conditions"><ReportSectionTitle number="01" title="求人条件" description="求人票から確認できた条件を、未確認項目と分けて表示します。" /><div className="condition-grid">{conditions.map((item) => <article key={item.label} className={item.value ? "known" : "missing"}><small>{item.label}</small><b>{item.value || "未確認"}</b><span>{item.value ? "確認済み" : "面接で確認"}</span></article>)}</div>{job.description && <details className="report-fold"><summary>仕事内容の詳細を見る <span>＋</span></summary><p>{job.description}</p></details>}</section>
+    <div className="graduate-result-layout"><section className="graduate-priority"><div className="graduate-section-heading"><span>01</span><div><h2>見落としやすいポイント</h2><p>重要な順に3つだけ表示しています。</p></div></div><div className="graduate-risk-list">{priorityChecks.map((item, index) => <article key={`${item.title}-${index}`} className={item.tone}><header><span>{item.tone === "yellow" ? "要確認" : item.tone === "green" ? "条件明確" : "情報なし"}</span><small>{item.source}</small></header><h3>{item.title}</h3><p>{item.message}</p><details><summary>なぜ注意が必要？ <span>＋</span></summary><div><b>{item.jobValue}</b><p>{item.dataLabel}: {item.dataValue}</p></div></details></article>)}</div></section>
 
-    <section className="report-block" id="risks"><ReportSectionTitle number="02" title="重点リスク" description="重要な順に、確認理由とそのまま使える質問をまとめました。" aside={<StatusLegend />} /><div className="report-risk-list">{checks.slice(0, 6).map((item, index) => <article key={`${item.title}-${index}`} className={item.tone}><header><span><i />{item.toneLabel || (item.tone === "yellow" ? "要確認" : item.tone === "green" ? "条件明確" : "未確認")}</span><small>{item.source}</small></header><h3>{item.title}</h3><p>{item.message}</p><div className="risk-question"><div><small>面接でこう聞く</small><b>{item.question}</b></div><button onClick={() => copy(item.question)}>{copied === item.question ? "コピー済み ✓" : "コピー"}</button></div><details><summary>根拠を見る <span>＋</span></summary><div><b>{item.jobValue}</b><p>{item.dataLabel}: {item.dataValue}</p></div></details></article>)}</div></section>
+      <aside className="graduate-next-actions"><div className="graduate-section-heading"><span>02</span><div><h2>面接でこう聞こう</h2><p>そのまま使える質問です。</p></div></div><div className="graduate-question-list">{questions.slice(0, 3).map((question, index) => <article key={question}><span>{index + 1}</span><div><b>{question}</b><small>{questionReason(question, index)}</small></div><button aria-label="質問をコピー" onClick={() => copy(question)}>{copied === question ? "✓" : "コピー"}</button></article>)}</div><button className="primary-button graduate-interview-button" onClick={onQuestions}>面接用に質問を準備する <span>→</span></button></aside></div>
 
-    {research && <CompanyResearch research={research} companyMatch={companyMatch} />}
+    <details className="graduate-details" open><summary><div><span>03</span><b>求人票の条件を確認</b></div><small>{knownCount}件確認済み・{missingCount}件未確認</small></summary><div className="condition-grid">{conditions.map((item) => <article key={item.label} className={item.value ? "known" : "missing"}><small>{item.label}</small><b>{item.value || "未確認"}</b><span>{item.value ? "求人票に記載" : "面接で確認"}</span></article>)}</div>{job.description && <details className="report-fold"><summary>仕事内容の詳細を見る <span>＋</span></summary><p>{job.description}</p></details>}</details>
 
-    <section className="report-block next-action-block" id="next-actions"><ReportSectionTitle number="04" title="次にやること" description="応募前・面接時に、この質問だけ確認すれば大丈夫です。" /><div className="report-question-list">{questions.map((question, index) => <article key={question}><span>{String(index + 1).padStart(2, "0")}</span><div><b>{question}</b><small>{questionReason(question, index)}</small></div><button aria-label="質問をコピー" onClick={() => copy(question)}>{copied === question ? "✓" : "コピー"}</button></article>)}</div><button className="primary-button action-record" onClick={onQuestions}>質問を編集・回答を記録する <span>→</span></button></section>
+    {research && <details className="graduate-details"><summary><div><span>04</span><b>会社の公開情報と証拠を見る</b></div><small>{researchCount}件の外部情報</small></summary><CompanyResearch research={research} companyMatch={companyMatch} />{research.sources.length ? <ReportSources research={research} /> : null}</details>}
 
-    {research?.sources.length ? <ReportSources research={research} /> : null}
+    <details className="graduate-details"><summary><div><span>＋</span><b>便利な補助ツール</b></div><small>用語解説・給与計算</small></summary><div className="graduate-tools"><LanguageAid job={job} />{job.salary && <section><h3>給与・時間を試算</h3><TimeCalculator job={job} /></section>}{(hasPublic || isDemo) && <section><h3>法人の公開データ</h3><PublicData isDemo={isDemo} companyMatch={companyMatch} metrics={publicMetrics} /></section>}</div></details>
 
-    <details className="report-extra"><summary>補助ツールを使う <span>＋</span></summary><div><LanguageAid job={job} />{job.salary && <section><h3>給与・時間を試算</h3><TimeCalculator job={job} /></section>}{(hasPublic || isDemo) && <section><h3>法人の公開データ</h3><PublicData isDemo={isDemo} companyMatch={companyMatch} metrics={publicMetrics} /></section>}</div></details>
-    {record && <section className="record-details"><div className="section-title"><div><small>MY NEXT STEP</small><h2>応募・面接の記録</h2></div><span>入力内容は自動保存されます</span></div><div className="record-detail-grid"><label><span>現在の状態</span><select value={record.applicationStatus} onChange={(event) => onUpdate(record.id, { applicationStatus: event.target.value as SavedAnalysis["applicationStatus"] })}><option value="interested">気になる</option><option value="planning">応募予定</option><option value="applied">応募済み</option><option value="interview">面接予定</option><option value="completed">面接済み</option><option value="passed">見送り</option></select></label><label><span>面接日</span><input type="date" value={record.interviewDate} onChange={(event) => onUpdate(record.id, { interviewDate: event.target.value, interviewStatus: event.target.value ? "scheduled" : "not_scheduled", applicationStatus: event.target.value ? "interview" : record.applicationStatus })} /></label><label><span>タグ（任意）</span><input value={record.tags.join("、")} onChange={(event) => onUpdate(record.id, { tags: event.target.value.split(/[,、]/).map((value) => value.trim()).filter(Boolean) })} placeholder="例：本命、リモート" /></label><label className="wide"><span>個人メモ</span><textarea value={record.notes} onChange={(event) => onUpdate(record.id, { notes: event.target.value })} placeholder="志望動機、確認したいこと、面接後の気づきなど" /></label></div></section>}
+    {record && <section className="record-details graduate-record-details"><div className="section-title"><div><small>あとで見返す</small><h2>応募・面接の記録</h2></div><span>この端末に自動保存されています</span></div><div className="record-detail-grid"><label><span>現在の状態</span><select value={record.applicationStatus} onChange={(event) => onUpdate(record.id, { applicationStatus: event.target.value as SavedAnalysis["applicationStatus"] })}><option value="interested">気になる</option><option value="planning">応募予定</option><option value="applied">応募済み</option><option value="interview">面接予定</option><option value="completed">面接済み</option><option value="passed">見送り</option></select></label><label><span>面接日</span><input type="date" value={record.interviewDate} onChange={(event) => onUpdate(record.id, { interviewDate: event.target.value, interviewStatus: event.target.value ? "scheduled" : "not_scheduled", applicationStatus: event.target.value ? "interview" : record.applicationStatus })} /></label><label><span>タグ（任意）</span><input value={record.tags.join("、")} onChange={(event) => onUpdate(record.id, { tags: event.target.value.split(/[,、]/).map((value) => value.trim()).filter(Boolean) })} placeholder="例：本命、リモート" /></label><label className="wide"><span>個人メモ</span><textarea value={record.notes} onChange={(event) => onUpdate(record.id, { notes: event.target.value })} placeholder="志望動機、確認したいこと、面接後の気づきなど" /></label></div><div className="graduate-export-actions">{record.sourceUrl && <button onClick={() => window.open(record.sourceUrl, "_blank", "noopener,noreferrer")}>元の求人を見る ↗</button>}<button onClick={() => copy(recordText(record))}>概要をコピー</button><button onClick={() => downloadText(`job-xray-${record.job.company || "report"}.txt`, recordText(record))}>書き出す</button><button onClick={() => window.print()}>印刷 / PDF</button></div></section>}
   </div>;
 }
 
@@ -824,8 +810,6 @@ function buildChecks(job: JobData, isDemo: boolean, aiAnalysis?: AiAnalysis, pub
   items.push({ tone: "gray", label: "求人票チェック", title: "配属部署の定着状況", jobValue: job.claims.find((claim) => claim.includes("長く")) ? "「長く働ける」" : "記載なし", dataLabel: "部署単位の定着情報", dataValue: "公開データなし", message: "会社全体の数値があっても、配属部署の状況と同じとは限りません。", question: "このポジションの直近3年間の退職理由で多いものを教えていただけますか？", source: "部署データ未公開" });
   return items.filter((item, index, all) => all.findIndex((candidate) => candidate.title === item.title && candidate.question === item.question) === index).slice(0, 8);
 }
-
-function StatusLegend() { return <div className="legend"><span className="green"><i />一致・明確</span><span className="yellow"><i />要確認</span><span className="gray"><i />未公開</span></div>; }
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 function CheckItem({ tone, toneLabel: customToneLabel, label, title, jobValue, dataLabel, dataValue, message, question, source, copy, copied }: { tone: Tone; toneLabel?: string; label: string; title: string; jobValue: string; dataLabel: string; dataValue: string; message: string; question: string; source: string; copy: (value: string) => void; copied: string }) {

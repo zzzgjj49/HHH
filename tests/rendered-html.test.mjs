@@ -13,21 +13,19 @@ async function request(path = "/") {
   );
 }
 
-test("renders the one-step automatic research flow", async () => {
+test("renders the graduate-first job check flow", async () => {
   const response = await request();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
   assert.match(html, /<title>JOB X-RAY/);
-  assert.match(html, /線索は、1つでいい/);
-  assert.match(html, /AIが、全部調べる/);
-  assert.match(html, /AI AUTONOMOUS JOB RESEARCH/);
-  assert.match(html, /会社名・文章/);
-  assert.match(html, /AIに全部調べさせる/);
-  assert.match(html, /AIが複数ソースを走査/);
-  assert.match(html, /調査/);
-  assert.match(html, /記録/);
-  assert.match(html, /面接/);
+  assert.match(html, /はじめての就活を、ひとりにしない/);
+  assert.match(html, /見えない条件/);
+  assert.match(html, /調べたい求人を入れてください/);
+  assert.match(html, /この求人の注意点を調べる/);
+  assert.match(html, /保存した求人/);
+  assert.match(html, /面接の準備/);
+  assert.doesNotMatch(html, /AI AUTONOMOUS JOB RESEARCH|AIに全部調べさせる/);
   assert.doesNotMatch(html, /重要なところだけ、|雇用する法人を確認/);
   assert.doesNotMatch(html, /JOB TRANSPARENCY|Your site is taking shape|codex-preview/);
 });
@@ -36,10 +34,10 @@ test("ships the evidence-first award flow", async () => {
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   const companyRoute = await readFile(new URL("../app/api/company/route.ts", import.meta.url), "utf8");
   assert.match(page, /fetch\(`\/api\/company/);
-  assert.match(page, /調査結果/);
+  assert.match(page, /求人チェック結果/);
   assert.match(page, /求人条件/);
-  assert.match(page, /重点リスク/);
-  assert.match(page, /会社調査/);
+  assert.match(page, /見落としやすいポイント/);
+  assert.match(page, /会社の公開情報と証拠を見る/);
   assert.match(page, /AIが実際に使った情報源/);
   assert.doesNotMatch(page, /xray-layers|三層X-RAY/);
   assert.match(page, /東京都の労働相談の状況/);
@@ -95,9 +93,9 @@ test("keeps the AI key on the server and provides an AI fallback", async () => {
   const exampleEnv = await readFile(new URL("../.env.example", import.meta.url), "utf8");
   assert.match(page, /fetch\("\/api\/analyze"/);
   assert.match(page, /parseJob\(text\)/);
-  assert.match(page, /AI AUTONOMOUS JOB RESEARCH/);
+  assert.match(page, /はじめての就活を、ひとりにしない/);
   assert.doesNotMatch(page, /QWEN|千問|Alibaba Cloud|Model Studio/i);
-  assert.match(page, /AIに全部調べさせる/);
+  assert.match(page, /この求人の注意点を調べる/);
   assert.match(page, /CompanyResearch/);
   assert.match(page, /ReportSources/);
   assert.match(route, /process\.env\.DASHSCOPE_API_KEY/);
