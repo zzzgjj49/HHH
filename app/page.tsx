@@ -407,33 +407,6 @@ async function blobUrlToDataUrl(url: string) {
   });
 }
 
-function recordText(record: SavedAnalysis) {
-  const lines = [
-    "JOB X-RAY REPORT",
-    record.job.company,
-    record.job.position,
-    "",
-    `給与: ${record.job.salary || "未記載"}`,
-    `固定残業: ${record.job.fixedOvertime || "未記載"}`,
-    `勤務時間: ${record.job.workingHours || "未記載"}`,
-    `年間休日: ${record.job.holidays || "未記載"}`,
-    `福利厚生: ${record.job.benefits || "未記載"}`,
-    `仕事内容: ${record.job.description || "未記載"}`,
-    ...(record.sourceUrl ? [`求人URL: ${record.sourceUrl}`] : []),
-    ...(record.companyMatch ? [`確認法人: ${record.companyMatch.name}`, `法人番号: ${record.companyMatch.corporateNumber}`, `本社所在地: ${record.companyMatch.location || "未公開"}`] : ["確認法人: 未照合"]),
-    ...(record.publicMetrics?.length ? ["", "公開データ", ...record.publicMetrics.map((metric) => `${metric.label}: ${metric.value} / ${metric.year} / ${metric.source}`)] : []),
-    ...(record.aiAnalysis?.research?.findings.length ? ["", "Web調査", ...record.aiAnalysis.research.findings.map((finding) => `${finding.title}: ${finding.fact}\n出典: ${finding.sourceTitle} ${finding.sourceUrl}`)] : []),
-    "",
-    "面接で確認すること",
-    ...record.questions.map((question, index) => `${index + 1}. ${question}`),
-    "",
-    `メモ: ${record.notes || "なし"}`,
-    "",
-    "※ JOB X-RAYは企業を評価せず、面接前の確認材料を整理するツールです。",
-  ];
-  return lines.join("\n");
-}
-
 export default function Home() {
   const [view, setView] = useState<View>("home");
   const [tab, setTab] = useState<ReportTab>("checks");
@@ -731,6 +704,7 @@ function ReportView({ job, isDemo, onQuestions, copy, copied, record, onUpdate, 
   const questionReason = (question: string, index: number) => record?.aiAnalysis?.insights.find((insight) => insight.question === question)?.reason || (index === 0 && job.fixedOvertime ? "固定残業代の記載があるため" : index === 1 ? "求人票だけでは部署単位の実態が分からないため" : "入社後のミスマッチを減らすため");
   const research = record?.aiAnalysis?.research;
   const researchCount = record?.aiAnalysis?.research?.findings.length || 0;
+  const hasResearchEvidence = Boolean(research && (research.findings.length || research.sources.length));
   const hasPublic = publicMetrics.some((metric) => metric.status === "published");
   const conditions = [
     { label: "給与", value: job.salary }, { label: "固定残業代", value: job.fixedOvertime },
@@ -758,11 +732,10 @@ function ReportView({ job, isDemo, onQuestions, copy, copied, record, onUpdate, 
 
     <details className="graduate-details" open><summary><div><span>03</span><b>求人票の条件を確認</b></div><small>{knownCount}件確認済み・{missingCount}件未確認</small></summary><div className="condition-grid">{conditions.map((item) => <article key={item.label} className={item.value ? "known" : "missing"}><small>{item.label}</small><b>{item.value || "未確認"}</b><span>{item.value ? "求人票に記載" : "面接で確認"}</span></article>)}</div>{job.description && <details className="report-fold"><summary>仕事内容の詳細を見る <span>＋</span></summary><p>{job.description}</p></details>}</details>
 
-    {research && <details className="graduate-details"><summary><div><span>04</span><b>会社の公開情報と証拠を見る</b></div><small>{researchCount}件の外部情報</small></summary><CompanyResearch research={research} companyMatch={companyMatch} />{research.sources.length ? <ReportSources research={research} /> : null}</details>}
+    {research && hasResearchEvidence ? <details className="graduate-details"><summary><div><span>04</span><b>会社の公開情報と証拠を見る</b></div><small>{researchCount || research.sources.length}件の外部情報</small></summary><CompanyResearch research={research} companyMatch={companyMatch} />{research.sources.length ? <ReportSources research={research} /> : null}</details> : research ? <section className="graduate-no-evidence"><span>04</span><div><b>今回は照合できる公開情報が見つかりませんでした</b><p>求人票以外の情報で裏付けできなかったため、推測せず、確認が必要な点を面接質問に変えています。</p></div></section> : null}
 
     <details className="graduate-details"><summary><div><span>＋</span><b>便利な補助ツール</b></div><small>用語解説・給与計算</small></summary><div className="graduate-tools"><LanguageAid job={job} />{job.salary && <section><h3>給与・時間を試算</h3><TimeCalculator job={job} /></section>}{(hasPublic || isDemo) && <section><h3>法人の公開データ</h3><PublicData isDemo={isDemo} companyMatch={companyMatch} metrics={publicMetrics} /></section>}</div></details>
 
-    {record && <section className="record-details graduate-record-details"><div className="section-title"><div><small>あとで見返す</small><h2>応募・面接の記録</h2></div><span>この端末に自動保存されています</span></div><div className="record-detail-grid"><label><span>現在の状態</span><select value={record.applicationStatus} onChange={(event) => onUpdate(record.id, { applicationStatus: event.target.value as SavedAnalysis["applicationStatus"] })}><option value="interested">気になる</option><option value="planning">応募予定</option><option value="applied">応募済み</option><option value="interview">面接予定</option><option value="completed">面接済み</option><option value="passed">見送り</option></select></label><label><span>面接日</span><input type="date" value={record.interviewDate} onChange={(event) => onUpdate(record.id, { interviewDate: event.target.value, interviewStatus: event.target.value ? "scheduled" : "not_scheduled", applicationStatus: event.target.value ? "interview" : record.applicationStatus })} /></label><label><span>タグ（任意）</span><input value={record.tags.join("、")} onChange={(event) => onUpdate(record.id, { tags: event.target.value.split(/[,、]/).map((value) => value.trim()).filter(Boolean) })} placeholder="例：本命、リモート" /></label><label className="wide"><span>個人メモ</span><textarea value={record.notes} onChange={(event) => onUpdate(record.id, { notes: event.target.value })} placeholder="志望動機、確認したいこと、面接後の気づきなど" /></label></div><div className="graduate-export-actions">{record.sourceUrl && <button onClick={() => window.open(record.sourceUrl, "_blank", "noopener,noreferrer")}>元の求人を見る ↗</button>}<button onClick={() => copy(recordText(record))}>概要をコピー</button><button onClick={() => downloadText(`job-xray-${record.job.company || "report"}.txt`, recordText(record))}>書き出す</button><button onClick={() => window.print()}>印刷 / PDF</button></div></section>}
   </div>;
 }
 
