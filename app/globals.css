@@ -1246,6 +1246,9 @@ summary { list-style: none; min-height: 42px; display: flex; justify-content: sp
 .graduate-verdict-facts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .graduate-verdict-facts span { min-height: 31px; display: inline-flex; align-items: center; gap: 5px; padding: 0 11px; border: 1px solid #e5e1ee; border-radius: 999px; color: #6e687d; background: rgba(255,255,255,.75); font-size: 9px; }
 .graduate-verdict-facts b { color: #332e45; font-size: 12px; }
+.graduate-demo-banner { display: flex; align-items: center; gap: 13px; margin-top: 12px; padding: 12px 16px; border: 1px solid #ead79a; border-radius: 13px; color: #725812; background: #fff9e5; }
+.graduate-demo-banner b { flex: 0 0 auto; font-size: 9px; }
+.graduate-demo-banner span { font-size: 9px; line-height: 1.55; }
 .graduate-result-layout { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(330px, .88fr); gap: 18px; margin-top: 18px; }
 .graduate-priority, .graduate-next-actions { padding: 24px; border: 1px solid #e5e1ee; border-radius: 22px; background: #fff; }
 .graduate-next-actions { background: #26213b; border-color: #26213b; }
@@ -1309,6 +1312,7 @@ summary { list-style: none; min-height: 42px; display: flex; justify-content: sp
   .graduate-verdict { grid-template-columns: 46px 1fr; gap: 13px; padding: 18px 15px; border-radius: 17px; }
   .graduate-verdict-icon { width: 44px; height: 44px; border-radius: 14px; font-size: 20px; }
   .graduate-verdict h2 { font-size: 22px; }
+  .graduate-demo-banner { align-items: flex-start; flex-direction: column; gap: 5px; }
   .graduate-priority, .graduate-next-actions { padding: 17px 13px; border-radius: 17px; }
   .graduate-question-list article { grid-template-columns: 25px 1fr; }
   .graduate-question-list article > button { grid-column: 2; min-height: 36px; }

@@ -159,6 +159,38 @@ const demoCompanyMatch: CompanyMatch = {
   metrics: demoMetrics,
 };
 
+const demoAiAnalysis: AiAnalysis = {
+  summary: "給与水準は明確ですが、45時間分の固定残業と『残業少なめ』という表現には確認が必要です。公開情報の表示サンプルと照らし合わせ、応募前に聞くことを整理しました。",
+  confidence: 92,
+  insights: [
+    { severity: "attention", title: "固定残業45時間分を含む", evidence: "固定残業代：45時間分を含む。超過分は別途支給。", reason: "固定残業代の金額と基本給の内訳が書かれていないため、実際の条件を確認する必要があります。", question: "固定残業代の金額、基本給の内訳、45時間を超えた場合の支給方法を教えていただけますか？" },
+    { severity: "attention", title: "『残業少なめ』と公開値に差がある", evidence: "残業少なめ", reason: "求人票は定性的な表現ですが、表示サンプルの会社全体平均は月28.6時間です。配属部署の実態を確認すると安心です。", question: "配属予定部署の月平均残業時間と、繁忙期の最大残業時間を教えていただけますか？" },
+    { severity: "positive", title: "給与と年間休日は明確", evidence: "月給330,000円〜・年間休日120日", reason: "応募判断に重要な数値が求人票に明記されています。", question: "年間休日120日の内訳と、休日出勤が発生した場合の振替方法を教えていただけますか？" },
+    { severity: "missing", title: "試用期間の条件が未記載", evidence: "求人票に記載なし", reason: "試用期間中に給与や福利厚生が変わる可能性があるため、書面での確認が必要です。", question: "試用期間の長さと、期間中に給与・福利厚生などの条件変更があるか教えていただけますか？" },
+  ],
+  questions: [
+    "固定残業代の金額、基本給の内訳、45時間を超えた場合の支給方法を教えていただけますか？",
+    "配属予定部署の月平均残業時間と、繁忙期の最大残業時間を教えていただけますか？",
+    "試用期間の長さと、期間中に給与・福利厚生などの条件変更があるか教えていただけますか？",
+    "このポジションの直近3年間の退職理由で多いものを教えていただけますか？",
+  ],
+  research: {
+    status: "completed",
+    summary: "表示サンプルとして、法人情報、職場データ、東京都の労働相談情報を照合しています。会社名・法人番号・会社数値はすべて架空で、実際の企業評価には使用できません。",
+    checkedAt: "2026-08-23T02:00:00.000Z",
+    findings: [
+      { category: "法人", title: "雇用法人を特定（表示サンプル）", fact: "求人票の会社名と、架空の法人番号0000000000000を同一法人として照合した表示例です。", whyItMatters: "ブランド名と実際の雇用法人の取り違えを防ぐために確認します。", sourceTitle: "GビズINFO（参照先サンプル）", sourceUrl: "https://info.gbiz.go.jp/" },
+      { category: "働き方", title: "会社全体の平均残業は月28.6時間（架空データ）", fact: "求人票の『残業少なめ』に対し、会社全体の公開値を月28.6時間とした表示サンプルです。", whyItMatters: "会社全体と配属部署では差があるため、面接で部署単位の実態を確認します。", sourceTitle: "しょくばらぼ（参照先サンプル）", sourceUrl: "https://shokuba.mhlw.go.jp/" },
+      { category: "公的資料", title: "若手ほど労働条件を書面で確認", fact: "東京都の労働相談では、労働契約や退職などが主要な相談テーマになっています。", whyItMatters: "試用期間、固定残業、契約条件を応募前に質問する根拠になります。", sourceTitle: "東京都の労働相談の状況", sourceUrl: "https://www.sangyo-rodo.metro.tokyo.lg.jp/data/koyou/soudan/r7" },
+    ],
+    sources: [
+      { title: "GビズINFO（参照先サンプル）", url: "https://info.gbiz.go.jp/", kind: "public", publishedAt: "" },
+      { title: "しょくばらぼ（参照先サンプル）", url: "https://shokuba.mhlw.go.jp/", kind: "public", publishedAt: "" },
+      { title: "東京都の労働相談の状況", url: "https://www.sangyo-rodo.metro.tokyo.lg.jp/data/koyou/soudan/r7", kind: "public", publishedAt: "2026-06" },
+    ],
+  },
+};
+
 const tokyoSignals = [
   { rank: "01", label: "職場の嫌がらせ", count: "12,759項目", question: "職場で困ったときの相談窓口と、対応の流れを教えてください。" },
   { rank: "02", label: "退職", count: "9,371項目", question: "このポジションの直近の退職理由で多いものを教えてください。" },
@@ -536,7 +568,28 @@ export default function Home() {
       setResearchStage(0);
     }
   };
-  const startDemo = () => { setText(demoText); setUrl(""); setSourceUrl(""); setJob(demoJob); setAiAnalysis(undefined); setAiError(""); setIsDemo(true); setCompanyMatch(demoCompanyMatch); setPublicMetrics(demoMetrics); setCompanyConfirmed(true); setCurrentRecordId(""); go("report"); };
+  const startDemo = () => {
+    const now = new Date().toISOString();
+    const demoRecord: SavedAnalysis = {
+      version: 3, id: "job-xray-complete-demo", job: demoJob, sourceText: demoText, isDemo: true,
+      createdAt: now, updatedAt: now, favorite: false, archived: false, deleted: false, tags: ["表示サンプル"], notes: "",
+      interviewDate: "", interviewStatus: "not_scheduled", applicationStatus: "interested",
+      questions: demoAiAnalysis.questions, answers: {}, aiAnalysis: demoAiAnalysis, companyMatch: demoCompanyMatch, publicMetrics: demoMetrics,
+    };
+    setText(demoText);
+    setUrl("");
+    setSourceUrl("");
+    setJob(demoJob);
+    setAiAnalysis(demoAiAnalysis);
+    setAiError("");
+    setIsDemo(true);
+    setCompanyMatch(demoCompanyMatch);
+    setPublicMetrics(demoMetrics);
+    setCompanyConfirmed(true);
+    setRecords((items) => [demoRecord, ...items.filter((item) => item.id !== demoRecord.id)]);
+    setCurrentRecordId(demoRecord.id);
+    go("report");
+  };
   const handleImage = (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
@@ -725,6 +778,7 @@ function ReportView({ job, isDemo, onQuestions, copy, copied, record, onUpdate, 
   const verdictText = record?.aiAnalysis?.summary || "求人情報と公開情報を整理し、確認が必要な点を抽出しました。";
   return <div className="view report-view graduate-report"><div className="report-company graduate-report-company"><div><span className="report-mark">X</span><div><small>求人チェック結果</small><h1>{job.company || "企業名未入力"}</h1><p>{job.position || "職種未入力"} · {job.employment || "雇用形態未入力"}</p></div></div><div className="report-company-actions">{record && <button className={record.favorite ? "fav active" : "fav"} onClick={() => onUpdate(record.id, { favorite: !record.favorite })}>{record.favorite ? "★ 保存済み" : "☆ 保存する"}</button>}<button className="new-scan-button" onClick={onNew}>別の求人を調べる</button></div></div>
     <section className={`graduate-verdict ${verdictTone}`}><div className="graduate-verdict-icon">{attentionCount ? "!" : missingCount ? "?" : "✓"}</div><div><small>まず、ここだけ確認してください</small><h2>{verdictTitle}</h2><p>{verdictText}</p><div className="graduate-verdict-facts"><span><b>{attentionCount}</b> 要確認</span><span><b>{missingCount}</b> 未確認</span><span><b>{researchCount}</b> 外部情報</span></div></div></section>
+    {isDemo && <div className="graduate-demo-banner"><b>完成レポートの表示サンプル</b><span>会社名、法人番号、会社の職場数値はすべて架空です。画面の機能と情報の見せ方を確認するためのデータです。</span></div>}
 
     <div className="graduate-result-layout"><section className="graduate-priority"><div className="graduate-section-heading"><span>01</span><div><h2>見落としやすいポイント</h2><p>重要な順に3つだけ表示しています。</p></div></div><div className="graduate-risk-list">{priorityChecks.map((item, index) => <article key={`${item.title}-${index}`} className={item.tone}><header><span>{item.tone === "yellow" ? "要確認" : item.tone === "green" ? "条件明確" : "情報なし"}</span><small>{item.source}</small></header><h3>{item.title}</h3><p>{item.message}</p><details><summary>なぜ注意が必要？ <span>＋</span></summary><div><b>{item.jobValue}</b><p>{item.dataLabel}: {item.dataValue}</p></div></details></article>)}</div></section>
 
