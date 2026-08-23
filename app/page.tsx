@@ -555,7 +555,7 @@ export default function Home() {
       setJob(inputMode === "text" ? parseJob(text) : emptyJob);
       setAiAnalysis(undefined);
       const message = error instanceof Error ? error.message : "自動調査を完了できませんでした。";
-      setAiError(message === "Failed to fetch" ? "通信が途中で切れました。入力内容は残っています。もう一度「自動調査」を押してください。" : message);
+      setAiError(message === "Failed to fetch" ? "サーバーに接続できませんでした。入力内容は残っています。ページを再読み込みして、もう一度「この求人の注意点を調べる」を押してください。" : message);
       go("home");
     } finally {
       stageTimers.forEach((timer) => window.clearTimeout(timer));
