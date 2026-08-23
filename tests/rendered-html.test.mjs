@@ -19,12 +19,12 @@ test("renders the one-step automatic research flow", async () => {
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
   assert.match(html, /<title>JOB X-RAY/);
-  assert.match(html, /求人情報を渡すだけ/);
-  assert.match(html, /調査は、全部こちらで/);
-  assert.match(html, /AUTOMATIC JOB RESEARCH/);
+  assert.match(html, /線索は、1つでいい/);
+  assert.match(html, /AIが、全部調べる/);
+  assert.match(html, /AI AUTONOMOUS JOB RESEARCH/);
   assert.match(html, /会社名・文章/);
-  assert.match(html, /この求人を自動調査する/);
-  assert.match(html, /AIがWebを調査/);
+  assert.match(html, /AIに全部調べさせる/);
+  assert.match(html, /AIが複数ソースを走査/);
   assert.match(html, /調査/);
   assert.match(html, /記録/);
   assert.match(html, /面接/);
@@ -40,7 +40,7 @@ test("ships the evidence-first award flow", async () => {
   assert.match(page, /求人条件/);
   assert.match(page, /重点リスク/);
   assert.match(page, /会社調査/);
-  assert.match(page, /調査に使った情報源/);
+  assert.match(page, /AIが実際に使った情報源/);
   assert.doesNotMatch(page, /xray-layers|三層X-RAY/);
   assert.match(page, /東京都の労働相談の状況/);
   assert.match(page, /やさしい日本語/);
@@ -95,9 +95,9 @@ test("keeps the AI key on the server and provides an AI fallback", async () => {
   const exampleEnv = await readFile(new URL("../.env.example", import.meta.url), "utf8");
   assert.match(page, /fetch\("\/api\/analyze"/);
   assert.match(page, /parseJob\(text\)/);
-  assert.match(page, /AUTOMATIC JOB RESEARCH/);
+  assert.match(page, /AI AUTONOMOUS JOB RESEARCH/);
   assert.doesNotMatch(page, /QWEN|千問|Alibaba Cloud|Model Studio/i);
-  assert.match(page, /この求人を自動調査する/);
+  assert.match(page, /AIに全部調べさせる/);
   assert.match(page, /CompanyResearch/);
   assert.match(page, /ReportSources/);
   assert.match(route, /process\.env\.DASHSCOPE_API_KEY/);

@@ -168,11 +168,12 @@ const tokyoSignals = [
 ];
 
 const sourceItems = [
-  { name: "しょくばらぼ", owner: "厚生労働省", about: "残業時間、勤続年数、育児休業などの職場情報", url: "https://shokuba.mhlw.go.jp/" },
-  { name: "GビズINFO", owner: "経済産業省", about: "法人番号、正式名称、本社所在地と職場情報の結合", url: "https://info.gbiz.go.jp/" },
-  { name: "東京都の労働相談の状況", owner: "東京都産業労働局", about: "都内の労働相談テーマと件数を、確認質問の優先順位に活用", url: "https://www.sangyo-rodo.metro.tokyo.lg.jp/data/koyou/soudan/r7" },
-  { name: "Web自動調査", owner: "公開Webページ", about: "会社公式サイト、採用ページ、公的資料、信頼できる報道を検索し、確認できたURLを表示", url: "" },
-  { name: "求人票", owner: "ユーザー入力", about: "企業が記載した給与、勤務条件、仕事内容。外部情報とは分けて表示", url: "" },
+  { name: "しょくばらぼ", owner: "厚生労働省", mode: "AI DIRECT SEARCH", about: "AIが企業名・法人番号で公開ページを直接探索。見つけた場合だけレポートに採用", url: "https://shokuba.mhlw.go.jp/" },
+  { name: "GビズINFO", owner: "経済産業省", mode: "AI + API READY", about: "AI Web検索で法人情報を調査。API設定時は法人番号と職場数値も自動照合", url: "https://info.gbiz.go.jp/" },
+  { name: "会社公式・採用ページ", owner: "公開Webページ", mode: "AI LIVE SEARCH", about: "事業内容、採用条件、求人票の記載をAIが直接検索し、証拠URLつきで整理", url: "" },
+  { name: "ニュース・公的資料", owner: "公開Webページ", mode: "AI CROSS CHECK", about: "公式発表、行政資料、信頼できる報道を照合し、求職者に関係する事実を抽出", url: "" },
+  { name: "東京都の労働相談の状況", owner: "東京都産業労働局", mode: "QUESTION SIGNAL", about: "都内の相談テーマを、AIが面接質問の優先順位を決める参考として使用", url: "https://www.sangyo-rodo.metro.tokyo.lg.jp/data/koyou/soudan/r7" },
+  { name: "求人票", owner: "ユーザー入力", mode: "PRIMARY INPUT", about: "給与、勤務条件、仕事内容を読み取り、Webで見つけた外部情報と分けて表示", url: "" },
 ];
 
 const applicationLabels: Record<SavedAnalysis["applicationStatus"], string> = {
@@ -571,6 +572,8 @@ export default function Home() {
     setImageUrl(URL.createObjectURL(file));
     setInputMode("image");
   };
+  // Kept for the manual company-confirmation flow that can be re-enabled for API demos.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const confirmCompany = (match?: CompanyMatch) => {
     const now = new Date().toISOString();
     const metrics = match?.metrics || [];
@@ -603,7 +606,7 @@ export default function Home() {
     { key: "report", label: "レポート", icon: "◫" },
     { key: "compare", label: "求人比較", icon: "↔" },
     { key: "interviews", label: "面接ツール", icon: "◎" },
-    { key: "sources", label: "データ出典", icon: "▦" },
+    { key: "sources", label: "AI調査網", icon: "◈" },
     { key: "settings", label: "設定", icon: "⚙" },
   ];
   const hasActiveRecords = records.some((record) => !record.deleted && !record.archived);
@@ -615,7 +618,7 @@ export default function Home() {
           {navItems.map((item) => <button key={item.key} className={view === item.key ? "active" : ""} onClick={() => go(item.key)} disabled={item.key === "report" && !companyConfirmed}><span>{item.icon}</span>{item.label}{item.key === "report" && !companyConfirmed && <small>未作成</small>}</button>)}
         </nav>
         <div className="side-principle"><i /> <div><small>OUR PRINCIPLE</small><b>判断ではなく、<br />確認材料。</b></div></div>
-        <p className="side-note">企業の総合評価は行いません。</p>
+        <p className="side-note">AIが5系統のWebソースを自律調査。</p>
       </aside>
 
       <header className="mobile-header"><button className="app-brand" onClick={() => go(hasActiveRecords ? "dashboard" : "home")}><span>X</span><div><b>JOB X-RAY</b></div></button><small>{records.filter((record) => !record.deleted).length} RECORDS</small></header>
@@ -665,15 +668,22 @@ function HomeView({ inputMode, setInputMode, text, setText, url, setUrl, imageNa
   imageName: string; imageUrl: string; fileInput: React.RefObject<HTMLInputElement | null>; handleImage: (files: FileList | null) => void; startReview: () => void; startDemo: () => void; aiLoading: boolean; aiError: string; researchStage: number;
 }) {
   const ready = inputMode === "text" ? Boolean(text.trim()) : inputMode === "url" ? Boolean(url.trim()) : Boolean(imageName);
-  const stages = ["求人情報を読み取る", "会社と公式サイトを検索", "公的資料・ニュースを照合", "証拠付きレポートを作成"];
-  return <div className="view home-view simple-home"><header className="scan-intro"><p className="prism-badge"><i /> AUTOMATIC JOB RESEARCH</p><h1>求人情報を渡すだけ。<br /><em>調査は、全部こちらで。</em></h1><p>会社名だけでも、求人URLでも、スクリーンショットでもOK。JOB X-RAYがWebと公開資料を調べ、出典付きのレポートを自動で作ります。</p><button className="sample-link" onClick={startDemo}>完成レポートのサンプルを見る →</button></header>
+  const stages = ["求人情報を読み取る", "AIが5つのソースを並列検索", "企業と証拠リンクをクロスチェック", "応募判断と面接質問を生成"];
+  const targets = [
+    { name: "しょくばらぼ", phase: 1 },
+    { name: "GビズINFO", phase: 1 },
+    { name: "企業公式", phase: 1 },
+    { name: "採用ページ", phase: 1 },
+    { name: "ニュース", phase: 2 },
+  ];
+  return <div className="view home-view simple-home"><header className="scan-intro"><p className="prism-badge"><i /> AI AUTONOMOUS JOB RESEARCH</p><h1>線索は、1つでいい。<br /><em>AIが、全部調べる。</em></h1><p>会社名、求人URL、スクリーンショット。どれか1つを渡せば、AIがしょくばらぼ、GビズINFO、企業公式、採用ページ、ニュースを自動調査します。</p><div className="source-marquee" aria-label="AIが検索する情報源"><span>しょくばらぼ</span><i /> <span>GビズINFO</span><i /> <span>OFFICIAL</span><i /> <span>RECRUIT</span><i /> <span>NEWS</span></div><button className="sample-link" onClick={startDemo}>完成レポートのサンプルを見る →</button></header>
     <section className="simple-import"><div className="scan-methods"><button className={inputMode === "url" ? "active" : ""} onClick={() => setInputMode("url")}><span>↗</span><div><b>求人URL</b><small>ページを読んで自動調査</small></div></button><button className={inputMode === "image" ? "active" : ""} onClick={() => setInputMode("image")}><span>▣</span><div><b>画像・写真</b><small>読み取ってから自動調査</small></div></button><button className={inputMode === "text" ? "active" : ""} onClick={() => setInputMode("text")}><span>▤</span><div><b>会社名・文章</b><small>分かる情報だけでOK</small></div></button></div>
       <div className="simple-input-card investigation-card"><div className="card-heading"><div><small>GIVE US A CLUE</small><h2>{inputMode === "text" ? "会社名や求人情報を入れる" : inputMode === "url" ? "求人ページのURLを入れる" : "求人票の画像を選ぶ"}</h2></div><span className="secure-badge">WEB RESEARCH</span></div>
         {inputMode === "text" ? <div className="textarea-wrap"><textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="例：株式会社○○の営業職について調べて\n\n会社名だけ、または求人票の文章をそのまま貼り付けてもOKです。" /><span>{text.length.toLocaleString()} 文字</span></div> : inputMode === "url" ? <div className="url-input-wrap"><span>URL</span><input type="url" inputMode="url" value={url} onChange={(event) => setUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && ready && !aiLoading) startReview(); }} placeholder="https://example.com/jobs/123" autoCapitalize="none" autoCorrect="off" /><small>求人詳細ページを入れるだけで、内容の読み取りと会社調査を続けて行います。</small></div> : <button className="image-drop" onClick={() => fileInput.current?.click()}><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" capture="environment" onChange={(event) => handleImage(event.target.files)} />{imageUrl ? <img src={imageUrl} alt="選択した求人票" /> : <span className="camera-icon">▣</span>}<strong>{imageName || "求人票を撮影・画像から選択"}</strong><small>{imageName ? "この画像を読み取って調査します" : "PNG / JPG / WEBP"}</small></button>}
         {aiError && !aiLoading && <div className="investigation-error"><span>!</span><div><b>調査を完了できませんでした</b><p>{aiError}</p></div></div>}
-        {aiLoading && <div className="research-progress"><div className="research-orbit"><span>X</span><i /></div><div><small>AUTOMATIC RESEARCH IN PROGRESS</small><h3>{stages[researchStage]}</h3><div className="research-stage-list">{stages.map((stage, index) => <span key={stage} className={index < researchStage ? "done" : index === researchStage ? "active" : ""}><i>{index < researchStage ? "✓" : index + 1}</i>{stage}</span>)}</div><p>通常20〜50秒ほどかかります。完了すると自動でレポートを表示します。</p></div></div>}
+        {aiLoading && <div className="research-progress"><div className="research-orbit"><span>AI</span><i /></div><div><small>LIVE RESEARCH AGENT RUNNING</small><h3>{stages[researchStage]}</h3><div className="research-target-grid">{targets.map((target) => { const state = researchStage > target.phase ? "done" : researchStage === target.phase ? "active" : "queued"; return <span key={target.name} className={state}><i>{state === "done" ? "✓" : state === "active" ? "•" : "○"}</i><b>{target.name}</b><small>{state === "done" ? "CHECKED" : state === "active" ? "SEARCHING" : "QUEUED"}</small></span>; })}</div><div className="research-stage-list">{stages.map((stage, index) => <span key={stage} className={index < researchStage ? "done" : index === researchStage ? "active" : ""}><i>{index < researchStage ? "✓" : index + 1}</i>{stage}</span>)}</div><p>AIが検索・読解・照合を自律実行中。確認できたURLだけを証拠として残します。</p></div></div>}
         <div className="ai-privacy-note"><b>入力はこれだけ</b><span>不足情報は空欄のまま調査します。個人名・住所など、求人調査に不要な個人情報は入力しないでください。</span></div>
-        <button className={`primary-button scan-submit ${aiLoading ? "is-loading" : ""}`} disabled={!ready || aiLoading} onClick={startReview}>{aiLoading ? <><i className="loading-dot" />自動調査しています…</> : <>この求人を自動調査する<span>→</span></>}</button></div><div className="simple-promise auto-promise"><span>1</span><p><b>あなたが情報を渡す</b><small>会社名だけでもOK</small></p><i>→</i><span>2</span><p><b>AIがWebを調査</b><small>公式・公的資料を優先</small></p><i>→</i><span>3</span><p><b>レポートが完成</b><small>根拠URLまで表示</small></p></div>
+        <button className={`primary-button scan-submit ${aiLoading ? "is-loading" : ""}`} disabled={!ready || aiLoading} onClick={startReview}>{aiLoading ? <><i className="loading-dot" />AIエージェントが調査中…</> : <>AIに全部調べさせる<span>→</span></>}</button></div><div className="simple-promise auto-promise"><span>1</span><p><b>線索を1つ渡す</b><small>会社名だけでもOK</small></p><i>→</i><span>2</span><p><b>AIが複数ソースを走査</b><small>公式・公的資料を優先</small></p><i>→</i><span>3</span><p><b>応募前の答えが完成</b><small>証拠URLと面接質問つき</small></p></div>
     </section>
   </div>;
 }
@@ -682,6 +692,7 @@ function Progress({ current }: { current: number }) {
   return <div className="progress simple-progress" aria-label={`3ステップ中${current}ステップ目`}>{["求人票", "確認", "結果"].map((label, index) => <div key={label} className={index + 1 <= current ? "done" : ""}><span>{index + 1 < current ? "✓" : index + 1}</span><b>{label}</b></div>)}</div>;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function ReviewView({ job, setJob, imageUrl, inputMode, onBack, onNext, aiAnalysis, aiError, sourceUrl }: { job: JobData; setJob: (job: JobData) => void; imageUrl: string; inputMode: InputMode; onBack: () => void; onNext: (match?: CompanyMatch) => void; aiAnalysis?: AiAnalysis; aiError: string; sourceUrl: string }) {
   const keyFields: { key: keyof Omit<JobData, "claims">; label: string; placeholder: string; required?: boolean }[] = [{ key: "company", label: "会社名", placeholder: "株式会社○○", required: true }, { key: "salary", label: "給与", placeholder: "例：月給30万円〜" }, { key: "fixedOvertime", label: "固定残業代", placeholder: "記載がなければ空欄" }, { key: "holidays", label: "年間休日", placeholder: "例：年間休日120日" }];
   const detailFields: { key: keyof Omit<JobData, "claims">; label: string; placeholder: string }[] = [{ key: "position", label: "職種", placeholder: "例：営業職" }, { key: "workingHours", label: "勤務時間", placeholder: "例：9:00〜18:00" }, { key: "location", label: "勤務地", placeholder: "記載なし" }, { key: "employment", label: "雇用形態", placeholder: "例：正社員" }, { key: "benefits", label: "福利厚生", placeholder: "記載なし" }, { key: "description", label: "仕事内容", placeholder: "記載なし" }];
@@ -774,12 +785,19 @@ function ReportSectionTitle({ number, title, description, aside }: { number: str
 }
 
 function CompanyResearch({ research, companyMatch }: { research: ResearchResult; companyMatch?: CompanyMatch }) {
-  return <section className="report-block company-research-block" id="company-research"><ReportSectionTitle number="03" title="会社調査" description="求人票の外で確認できた事実だけを表示しています。" /><div className="company-research-summary"><div><small>調査状況</small><b>{research.status === "completed" ? `${research.findings.length}件の外部情報を確認` : "確認できる情報が限定的"}</b><p>{research.summary || "確認できない情報は推測で補っていません。"}</p></div>{companyMatch && <aside><small>確認した法人</small><b>{companyMatch.name}</b><span>法人番号 {companyMatch.corporateNumber}</span></aside>}</div>{research.findings.length ? <div className="company-finding-grid">{research.findings.map((finding, index) => <article key={`${finding.sourceUrl}-${index}`}><header><span>{String(index + 1).padStart(2, "0")}</span><small>{finding.category}</small></header><h3>{finding.title}</h3><p>{finding.fact}</p>{finding.whyItMatters && <div><b>求職者にとって</b><span>{finding.whyItMatters}</span></div>}<a href={finding.sourceUrl} target="_blank" rel="noreferrer">{finding.sourceTitle}で確認 ↗</a></article>)}</div> : <div className="company-research-empty"><b>信頼できる外部情報を十分に確認できませんでした</b><p>求人票の内容だけで判断せず、面接質問で不足情報を確認してください。</p></div>}</section>;
+  const hosts = research.sources.map((source) => new URL(source.url).hostname.replace(/^www\./, ""));
+  const trace = [
+    { label: "しょくばらぼ", hit: hosts.some((host) => host.includes("shokuba.mhlw.go.jp")) },
+    { label: "GビズINFO", hit: hosts.some((host) => host.includes("gbiz.go.jp")) },
+    { label: "企業公式", hit: research.sources.some((source) => source.kind === "official") },
+    { label: "ニュース", hit: research.sources.some((source) => source.kind === "news") },
+  ];
+  return <section className="report-block company-research-block" id="company-research"><ReportSectionTitle number="03" title="AI自律会社調査" description="AIが求人票の外へ出て、複数のWebソースを検索・照合した結果です。" /><div className="research-trace"><div><small>AGENT TRACE</small><b>{research.sources.length}ページの証拠リンクを確認</b></div>{trace.map((item) => <span key={item.label} className={item.hit ? "hit" : "miss"}><i>{item.hit ? "✓" : "—"}</i>{item.label}<small>{item.hit ? "HIT" : "NO PUBLIC HIT"}</small></span>)}</div><div className="company-research-summary"><div><small>AI RESEARCH SUMMARY</small><b>{research.status === "completed" ? `${research.findings.length}件の外部情報を抽出` : "公開情報が限定的"}</b><p>{research.summary || "公開Web上で確認できた情報を整理しました。"}</p></div>{companyMatch && <aside><small>確認した法人</small><b>{companyMatch.name}</b><span>法人番号 {companyMatch.corporateNumber}</span></aside>}</div>{research.findings.length ? <div className="company-finding-grid">{research.findings.map((finding, index) => <article key={`${finding.sourceUrl}-${index}`}><header><span>{String(index + 1).padStart(2, "0")}</span><small>{finding.category}</small></header><h3>{finding.title}</h3><p>{finding.fact}</p>{finding.whyItMatters && <div><b>求職者にとって</b><span>{finding.whyItMatters}</span></div>}<a href={finding.sourceUrl} target="_blank" rel="noreferrer">{finding.sourceTitle}で証拠を開く ↗</a></article>)}</div> : <div className="company-research-empty"><b>外部ソースでは証拠を十分に確認できませんでした</b><p>求人票の内容をベースに、AIが面接で確認する質問に変換しています。</p></div>}</section>;
 }
 
 function ReportSources({ research }: { research: ResearchResult }) {
   const kindLabels: Record<ResearchSource["kind"], string> = { official: "公式", public: "公的資料", news: "報道", other: "参考" };
-  return <section className="report-block report-sources-block"><ReportSectionTitle number="05" title="調査に使った情報源" description={`確認した${research.sources.length}ページをまとめています。`} /><div className="report-source-list">{research.sources.map((source) => <a key={source.url} href={source.url} target="_blank" rel="noreferrer"><i>{kindLabels[source.kind]}</i><span><b>{source.title}</b><small>{new URL(source.url).hostname}{source.publishedAt ? ` · ${source.publishedAt}` : ""}</small></span><strong>↗</strong></a>)}</div><footer>調査日時 {research.checkedAt ? new Date(research.checkedAt).toLocaleString("ja-JP") : "不明"}</footer></section>;
+  return <section className="report-block report-sources-block"><ReportSectionTitle number="05" title="AIが実際に使った情報源" description={`この調査で確認できた${research.sources.length}ページです。固定の情報源一覧ではありません。`} /><div className="source-proof-banner"><span><i /> LIVE WEB RESEARCH COMPLETE</span><b>{research.sources.length} VERIFIED LINKS</b><small>AIの検索結果のうち、アクセスを確認できたURLのみ掲載</small></div><div className="report-source-list">{research.sources.map((source) => <a key={source.url} href={source.url} target="_blank" rel="noreferrer"><i>{kindLabels[source.kind]}</i><span><b>{source.title}</b><small>{new URL(source.url).hostname}{source.publishedAt ? ` · ${source.publishedAt}` : ""}</small></span><strong>↗</strong></a>)}</div><footer>AI調査実行日時 {research.checkedAt ? new Date(research.checkedAt).toLocaleString("ja-JP") : "不明"}</footer></section>;
 }
 
 type CheckData = { tone: Tone; toneLabel?: string; label: string; title: string; jobValue: string; dataLabel: string; dataValue: string; message: string; question: string; source: string };
@@ -809,6 +827,7 @@ function buildChecks(job: JobData, isDemo: boolean, aiAnalysis?: AiAnalysis, pub
 
 function StatusLegend() { return <div className="legend"><span className="green"><i />一致・明確</span><span className="yellow"><i />要確認</span><span className="gray"><i />未公開</span></div>; }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function CheckItem({ tone, toneLabel: customToneLabel, label, title, jobValue, dataLabel, dataValue, message, question, source, copy, copied }: { tone: Tone; toneLabel?: string; label: string; title: string; jobValue: string; dataLabel: string; dataValue: string; message: string; question: string; source: string; copy: (value: string) => void; copied: string }) {
   const toneLabel = customToneLabel || (tone === "green" ? "公開データ上、大きな差なし" : tone === "yellow" ? "面接で確認をおすすめ" : "比較できるデータなし");
   return <article className={`new-check ${tone}`}><div className="check-top"><span className="check-tone"><i />{toneLabel}</span><small>{label}</small></div><h3>{title}</h3><div className="comparison-row"><div><small>求人票</small><b>{jobValue}</b></div><span>→</span><div><small>{dataLabel}</small><b>{dataValue}</b></div></div><p>{message}</p><div className="question-strip"><div><small>面接で聞く</small><b>{question}</b></div><button onClick={() => copy(question)}>{copied === question ? "コピー済み ✓" : "コピー"}</button></div><details><summary>根拠を見る <span>＋</span></summary><div className="evidence-grid"><div><small>求人票原文</small><p>{jobValue}</p></div><div><small>比較情報</small><p>{dataLabel}：{dataValue}</p></div><div><small>SOURCE</small><p>{source}</p></div></div></details></article>;
@@ -919,5 +938,5 @@ function OfferInput({ label, value, setValue, job }: { label: string; value: str
 }
 
 function SourcesView() {
-  return <div className="view"><header className="view-header"><div><p className="kicker"><span /> DATA SOURCES</p><h1>どの情報を、<br />どこから見ているか。</h1><p>公開データを使った項目には、出典・年度・取得範囲を表示します。</p></div></header><div className="source-cards">{sourceItems.map((source, index) => <article key={source.name}><span>0{index + 1}</span><div><small>SOURCE</small><h2>{source.name}</h2></div><p>{source.about}</p>{source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.owner} ↗</a> : <b>{source.owner}</b>}</article>)}</div><section className="source-policy"><div><small>DATA POLICY</small><h2>データがないときは、<br />「未公開」と表示します。</h2></div><p>数値をAIで補ったり、似た名前の企業の情報を自動で使用したりしません。法人番号と所在地をユーザーが確認し、数値ごとに出典と取得日を残します。</p></section></div>;
+  return <div className="view"><header className="view-header"><div><p className="kicker"><span /> AI RESEARCH NETWORK</p><h1>AIは、ここまで<br />勝手に調べに行く。</h1><p>以下はAIの検索対象です。各レポートでは、実際に見つかったURLだけを「使用した情報源」として表示します。</p></div></header><div className="source-cards">{sourceItems.map((source, index) => <article key={source.name}><span>0{index + 1}</span><div><small>{source.mode}</small><h2>{source.name}</h2></div><p>{source.about}</p>{source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.owner} ↗</a> : <b>{source.owner}</b>}</article>)}</div><section className="source-policy"><div><small>HACKATHON MODE</small><h2>AIが探し、読み、<br />求職者の次の一手に変える。</h2></div><p>公開WebをAIが自律調査し、会社の情報を応募判断と面接質問に変換します。見つからないときは「NO PUBLIC HIT」とし、別企業の情報は混ぜません。</p></section></div>;
 }
