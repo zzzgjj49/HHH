@@ -1232,7 +1232,8 @@ summary { list-style: none; min-height: 42px; display: flex; justify-content: sp
 .graduate-report-company { margin-bottom: 16px; }
 .graduate-report-company > div:first-child > div > small { color: #6b55e7; font-weight: 800; letter-spacing: .04em; }
 .graduate-report-company .report-company-actions { display: flex; gap: 8px; }
-.new-scan-button { min-height: 38px; padding: 0 14px; border: 1px solid #ddd8eb; border-radius: 10px; color: #514b63; background: #fff; font-size: 9px; font-weight: 750; }
+.new-scan-button, .history-return-button { min-height: 38px; padding: 0 14px; border: 1px solid #ddd8eb; border-radius: 10px; color: #514b63; background: #fff; font-size: 9px; font-weight: 750; }
+.history-return-button { border-color: #2c2740; color: #fff; background: #2c2740; }
 .graduate-verdict { display: grid; grid-template-columns: 64px 1fr; gap: 22px; align-items: start; padding: 28px; border: 1px solid #e4dff1; border-radius: 24px; background: #fff; box-shadow: 0 16px 45px rgba(42,31,92,.08); }
 .graduate-verdict.attention { border-color: #f0d5c1; background: linear-gradient(135deg, #fffaf6, #fff); }
 .graduate-verdict.incomplete { border-color: #eadfae; background: linear-gradient(135deg, #fffdf3, #fff); }
@@ -1396,8 +1397,9 @@ summary { list-style: none; min-height: 42px; display: flex; justify-content: sp
 
 @media (max-width: 720px) {
   .graduate-report-company { align-items: flex-start; }
-  .graduate-report-company .report-company-actions { width: 100%; flex-direction: row; align-items: stretch; }
+  .graduate-report-company .report-company-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
   .graduate-report-company .report-company-actions button { flex: 1; }
+  .graduate-report-company .history-return-button { grid-column: 1 / -1; }
   .graduate-verdict { grid-template-columns: 46px 1fr; gap: 13px; padding: 18px 15px; border-radius: 17px; }
   .graduate-verdict-icon { width: 44px; height: 44px; border-radius: 14px; font-size: 20px; }
   .graduate-verdict h2 { font-size: 22px; }

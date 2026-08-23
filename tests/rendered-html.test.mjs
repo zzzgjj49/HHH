@@ -23,7 +23,7 @@ test("renders the graduate-first job check flow", async () => {
   assert.match(html, /ブラックのサイン/);
   assert.match(html, /調べたい求人を入れてください/);
   assert.match(html, /この求人の注意点を調べる/);
-  assert.match(html, /保存した求人/);
+  assert.match(html, /分析履歴/);
   assert.match(html, /面接の準備/);
   assert.doesNotMatch(html, /AI AUTONOMOUS JOB RESEARCH|AIに全部調べさせる/);
   assert.doesNotMatch(html, /重要なところだけ、|雇用する法人を確認/);
