@@ -38,6 +38,11 @@ test("ships the evidence-first award flow", async () => {
   assert.match(page, /BLACK RISK SIGNAL/);
   assert.match(page, /OFFER DUE DILIGENCE/);
   assert.match(page, /12-POINT OFFER DD/);
+  assert.match(page, /INVESTIGATION COMPLETE/);
+  assert.match(page, /LIVE DOCUMENT X-RAY/);
+  assert.match(page, /EVIDENCE CONSTELLATION/);
+  assert.match(page, /OFFER DECISION GATE/);
+  assert.match(page, /reviewedChecks/);
   assert.match(page, /求人条件/);
   assert.match(page, /見落としやすいポイント/);
   assert.match(page, /会社の公開情報と証拠を見る/);
@@ -123,4 +128,17 @@ test("keeps the AI key on the server and provides an AI fallback", async () => {
   assert.doesNotMatch(page, /DASHSCOPE_API_KEY|sk-ws-/);
   assert.doesNotMatch(route, /sk-ws-/);
   assert.doesNotMatch(exampleEnv, /sk-ws-/);
+});
+
+test("integrates Tokyo Open Data as a live research source", async () => {
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const analyzeRoute = await readFile(new URL("../app/api/analyze/route.ts", import.meta.url), "utf8");
+  const tokyoRoute = await readFile(new URL("../app/api/tokyo-data/route.ts", import.meta.url), "utf8");
+  assert.match(page, /fetch\(`\/api\/tokyo-data/);
+  assert.match(page, /東京都オープンデータ/);
+  assert.match(page, /東京都OD/);
+  assert.match(tokyoRoute, /catalog\.data\.metro\.tokyo\.lg\.jp\/api\/3\/action\/package_search/);
+  assert.match(tokyoRoute, /雇用 就業/);
+  assert.match(tokyoRoute, /東京都オープンデータ/);
+  assert.match(analyzeRoute, /site:catalog\.data\.metro\.tokyo\.lg\.jp/);
 });

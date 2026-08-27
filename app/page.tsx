@@ -101,6 +101,7 @@ type SavedAnalysis = {
   interviewDate: string;
   interviewStatus: "not_scheduled" | "scheduled" | "completed";
   applicationStatus: "interested" | "planning" | "applied" | "interview" | "completed" | "passed";
+  reviewedChecks?: string[];
   questions: string[];
   answers: Record<string, string>;
   aiAnalysis?: AiAnalysis;
@@ -204,6 +205,7 @@ const sourceItems = [
   { name: "GビズINFO", owner: "経済産業省", mode: "AI + API READY", about: "AI Web検索で法人情報を調査。API設定時は法人番号と職場数値も自動照合", url: "https://info.gbiz.go.jp/" },
   { name: "会社公式・採用ページ", owner: "公開Webページ", mode: "AI LIVE SEARCH", about: "事業内容、採用条件、求人票の記載をAIが直接検索し、証拠URLつきで整理", url: "" },
   { name: "ニュース・公的資料", owner: "公開Webページ", mode: "AI CROSS CHECK", about: "公式発表、行政資料、信頼できる報道を照合し、求職者に関係する事実を抽出", url: "" },
+  { name: "東京都オープンデータ", owner: "東京都", mode: "LIVE CATALOG API", about: "公開カタログAPIから雇用・就業のデータセットを取得し、東京の労働市場コンテキストとして表示", url: "https://portal.data.metro.tokyo.lg.jp/" },
   { name: "東京都の労働相談の状況", owner: "東京都産業労働局", mode: "QUESTION SIGNAL", about: "都内の相談テーマを、AIが面接質問の優先順位を決める参考として使用", url: "https://www.sangyo-rodo.metro.tokyo.lg.jp/data/koyou/soudan/r7" },
   { name: "求人票", owner: "ユーザー入力", mode: "PRIMARY INPUT", about: "給与、勤務条件、仕事内容を読み取り、Webで見つけた外部情報と分けて表示", url: "" },
 ];
@@ -380,6 +382,7 @@ function normalizeRecords(value: unknown): SavedAnalysis[] {
       interviewDate: typeof raw.interviewDate === "string" ? raw.interviewDate : "",
       interviewStatus: ["not_scheduled", "scheduled", "completed"].includes(String(raw.interviewStatus)) ? raw.interviewStatus as SavedAnalysis["interviewStatus"] : "not_scheduled",
       applicationStatus: ["interested", "planning", "applied", "interview", "completed", "passed"].includes(String(raw.applicationStatus)) ? raw.applicationStatus as SavedAnalysis["applicationStatus"] : raw.interviewStatus === "completed" ? "completed" : raw.interviewDate ? "interview" : "interested",
+      reviewedChecks: Array.isArray(raw.reviewedChecks) ? raw.reviewedChecks.filter((label): label is string => typeof label === "string").slice(0, 20) : [],
       questions: questions.length ? questions : defaultQuestions(job),
       answers,
       aiAnalysis,
@@ -537,6 +540,26 @@ export default function Home() {
           match = candidates.find((candidate) => comparableCompanyName(candidate.name) === expected) || (candidates.length === 1 ? candidates[0] : undefined);
         } catch { /* Web research remains available when the public registry is temporarily unavailable. */ }
       }
+      try {
+        const tokyoParams = new URLSearchParams({ position: nextJob.position, location: nextJob.location });
+        const tokyoResponse = await fetch(`/api/tokyo-data?${tokyoParams}`);
+        const tokyoPayload = await tokyoResponse.json() as { research?: ResearchResult };
+        const tokyoResearch = normalizeResearch(tokyoPayload.research);
+        if (tokyoResponse.ok && tokyoResearch) {
+          const currentResearch = analysis.research;
+          const mergedSources = [...(currentResearch?.sources || []), ...tokyoResearch.sources]
+            .filter((source, index, all) => all.findIndex((candidate) => candidate.url === source.url) === index);
+          const mergedFindings = [...(currentResearch?.findings || []), ...tokyoResearch.findings]
+            .filter((finding, index, all) => all.findIndex((candidate) => candidate.sourceUrl === finding.sourceUrl && candidate.title === finding.title) === index);
+          analysis.research = {
+            status: mergedSources.length || mergedFindings.length ? "completed" : "limited",
+            summary: [currentResearch?.summary, tokyoResearch.summary].filter(Boolean).join(" "),
+            checkedAt: new Date().toISOString(),
+            findings: mergedFindings.slice(0, 8),
+            sources: mergedSources.slice(0, 10),
+          };
+        }
+      } catch { /* AI research remains available if the Tokyo catalog is temporarily unavailable. */ }
       const now = new Date().toISOString();
       const id = createId();
       const metrics = match?.metrics || [];
@@ -689,13 +712,13 @@ function HomeView({ inputMode, setInputMode, text, setText, url, setUrl, imageNa
   imageName: string; imageUrl: string; fileInput: React.RefObject<HTMLInputElement | null>; handleImage: (files: FileList | null) => void; startReview: () => void; startDemo: () => void; aiLoading: boolean; aiError: string; researchStage: number;
 }) {
   const ready = inputMode === "text" ? Boolean(text.trim()) : inputMode === "url" ? Boolean(url.trim()) : Boolean(imageName);
-  const stages = ["求人情報を読み取る", "AIが5つのソースを並列検索", "企業と証拠リンクをクロスチェック", "応募判断と面接質問を生成"];
+  const stages = ["求人情報を読み取る", "AIが6つのソースを並列検索", "企業と証拠リンクをクロスチェック", "応募判断と面接質問を生成"];
   return <div className="view home-view graduate-home"><header className="graduate-hero"><div><p className="graduate-kicker"><span>無料</span> BLACK RISK SCAN × OFFER DUE DILIGENCE</p><h1>その求人、<br /><em>ブラックのサイン</em>も<br />入社後の現実も。</h1><p>求人票を入れるだけ。AIが危険信号を見つけ、会社の公開情報まで反対調査。給与・時間・契約条件を、内定承諾前に確認できる形へ変換します。</p><div className="graduate-proof"><span>✓ ブラックリスクを検知</span><span>✓ 公開情報と照らし合わせ</span><span>✓ 入社前の確認項目を自動作成</span></div></div><aside className="graduate-example"><small>たとえば、こんな見落としを発見</small><article className="attention"><span>!</span><div><b>「残業少なめ」だけでは判断できません</b><p>固定残業45時間分が給与に含まれています。</p></div></article><article><span>?</span><div><b>試用期間の条件が書かれていません</b><p>給与や雇用条件が変わらないか確認が必要です。</p></div></article><button onClick={startDemo}>完全版X-RAYを見る <span>→</span></button></aside></header>
     <section className="graduate-start"><div className="graduate-start-heading"><span>01</span><div><h2>調べたい求人を入れてください</h2><p>会社名だけでも始められます。分かる情報だけで大丈夫です。</p></div></div><div className="scan-methods graduate-methods"><button className={inputMode === "text" ? "active" : ""} onClick={() => setInputMode("text")}><span>▤</span><div><b>文章を貼る</b><small>会社名だけでもOK</small></div></button><button className={inputMode === "url" ? "active" : ""} onClick={() => setInputMode("url")}><span>↗</span><div><b>求人URL</b><small>ページを読み取る</small></div></button><button className={inputMode === "image" ? "active" : ""} onClick={() => setInputMode("image")}><span>▣</span><div><b>画像・写真</b><small>スクリーンショット対応</small></div></button></div>
       <div className="simple-input-card investigation-card graduate-input-card"><div className="card-heading"><div><small>求人情報</small><h2>{inputMode === "text" ? "会社名や求人票の文章を貼り付ける" : inputMode === "url" ? "求人ページのURLを貼り付ける" : "求人票の画像を選ぶ"}</h2></div><span className="secure-badge">約30秒</span></div>
         {inputMode === "text" ? <div className="textarea-wrap"><textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="例：株式会社○○の営業職について調べて\n\n会社名だけ、または求人票の文章をそのまま貼り付けてもOKです。" /><span>{text.length.toLocaleString()} 文字</span></div> : inputMode === "url" ? <div className="url-input-wrap"><span>URL</span><input type="url" inputMode="url" value={url} onChange={(event) => setUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && ready && !aiLoading) startReview(); }} placeholder="https://example.com/jobs/123" autoCapitalize="none" autoCorrect="off" /><small>求人詳細ページを入れるだけで、内容の読み取りと会社調査を続けて行います。</small></div> : <button className="image-drop" onClick={() => fileInput.current?.click()}><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" capture="environment" onChange={(event) => handleImage(event.target.files)} />{imageUrl ? <img src={imageUrl} alt="選択した求人票" /> : <span className="camera-icon">▣</span>}<strong>{imageName || "求人票を撮影・画像から選択"}</strong><small>{imageName ? "この画像を読み取って調査します" : "PNG / JPG / WEBP"}</small></button>}
         {aiError && !aiLoading && <div className="investigation-error"><span>!</span><div><b>調査を完了できませんでした</b><p>{aiError}</p></div></div>}
-        {aiLoading && <div className="graduate-research-progress"><span className="loading-dot" /><div><b>{stages[researchStage]}</b><p>求人票と公開情報を確認しています。このまま少しお待ちください。</p></div></div>}
+        {aiLoading && <div className="graduate-research-progress"><span className="loading-dot" /><div><b>{stages[researchStage]}</b><p>しょくばらぼ、GビズINFO、東京都オープンデータとWebを同時に確認中です。</p></div></div>}
         <div className="ai-privacy-note"><b>安心して使うために</b><span>氏名・住所など、求人調査に不要な個人情報は入力しないでください。</span></div>
         <button className={`primary-button scan-submit ${aiLoading ? "is-loading" : ""}`} disabled={!ready || aiLoading} onClick={startReview}>{aiLoading ? <><i className="loading-dot" />この求人を調べています…</> : <>この求人の注意点を調べる<span>→</span></>}</button></div><div className="graduate-steps"><article><span>1</span><div><b>求人票を読み取る</b><small>給与・残業・休日などを整理</small></div></article><i>→</i><article><span>2</span><div><b>会社の裏側まで調べる</b><small>公式・公的な公開情報を優先</small></div></article><i>→</i><article><span>3</span><div><b>次に聞くことが分かる</b><small>面接で使える質問を作成</small></div></article></div>
     </section>
@@ -808,8 +831,29 @@ function ReportView({ job, isDemo, onQuestions, onHistory, copy, copied, record,
     { label: "賃金の内訳", value: job.salary || "未確認", status: job.salary && (!job.fixedOvertime || /[円万]/.test(job.fixedOvertime)) ? "clear" : job.salary ? "attention" : "unknown" },
     { label: "社会保険", value: /社会保険|健康保険|厚生年金|雇用保険/.test(job.benefits) ? "記載あり" : "記載なし", status: /社会保険|健康保険|厚生年金|雇用保険/.test(job.benefits) ? "clear" : "unknown" },
   ];
+  const xrayInput = (sourceText || jobToText(job)).trim();
+  const xrayLines = xrayInput.split(/\n+/).map((line) => line.trim()).filter(Boolean).slice(0, 18).map((line) => {
+    const matchedInsight = record?.aiAnalysis?.insights.find((insight) => insight.evidence.length > 4 && (line.includes(insight.evidence) || insight.evidence.includes(line)));
+    if (matchedInsight?.severity === "attention" || /固定残業|みなし残業|残業.*含/.test(line)) return { line, tone: "attention", label: "RISK SIGNAL", note: matchedInsight?.reason || "給与や実際の労働時間への影響を確認する必要があります。" };
+    if (job.claims.some((claim) => line.includes(claim)) || /残業少なめ|働きやすい|長く働ける|若手が活躍|女性が活躍/.test(line)) return { line, tone: "claim", label: "CLAIM", note: "定性的な表現です。公開値や配属部署の実態と照合してください。" };
+    if (/月給|年収|時給|年間休日|勤務時間|就業時間|正社員|契約社員|勤務地/.test(line)) return { line, tone: "clear", label: "STATED FACT", note: "求人票に具体的な条件として記載されています。労働条件通知書でも確認してください。" };
+    return { line, tone: "neutral", label: "SOURCE TEXT", note: "求人票から読み取った原文です。" };
+  });
+  const [selectedXrayLine, setSelectedXrayLine] = useState(0);
+  const activeXrayIndex = Math.min(selectedXrayLine, Math.max(0, xrayLines.length - 1));
+  const activeXrayLine = xrayLines[activeXrayIndex];
   const ddClearCount = dueDiligenceChecks.filter((item) => item.status === "clear").length;
   const ddAttentionCount = dueDiligenceChecks.filter((item) => item.status === "attention").length;
+  const reviewedChecks = new Set(record?.reviewedChecks || []);
+  const manuallyReviewedCount = dueDiligenceChecks.filter((item) => item.status !== "clear" && reviewedChecks.has(item.label)).length;
+  const resolvedCheckCount = ddClearCount + manuallyReviewedCount;
+  const gateProgress = Math.round(resolvedCheckCount / dueDiligenceChecks.length * 100);
+  const gateStatus = resolvedCheckCount === dueDiligenceChecks.length ? "READY" : resolvedCheckCount >= 9 ? "CHECK" : "HOLD";
+  const toggleReviewedCheck = (label: string) => {
+    if (!record) return;
+    const next = reviewedChecks.has(label) ? (record.reviewedChecks || []).filter((item) => item !== label) : [...(record.reviewedChecks || []), label];
+    onUpdate(record.id, { reviewedChecks: next });
+  };
   const unsupportedClaims = claimEvidenceRows.filter((item) => item.status !== "support").length;
   const blackRiskScore = Math.min(100, Math.round(
     attentionCount * 12
@@ -821,6 +865,8 @@ function ReportView({ job, isDemo, onQuestions, onHistory, copy, copied, record,
   ));
   const blackRiskLevel = blackRiskScore >= 70 ? "HIGH" : blackRiskScore >= 40 ? "WATCH" : "LOW";
   const blackRiskLabel = blackRiskScore >= 70 ? "強い危険信号あり" : blackRiskScore >= 40 ? "注意して確認" : "大きな信号は少ない";
+  const reportCode = (record?.id || "live-scan").replace(/[^a-z0-9]/gi, "").slice(-8).toUpperCase().padStart(8, "0");
+  const analysisConfidence = record?.aiAnalysis?.confidence || 0;
   const verdictTone = attentionCount ? "attention" : missingCount ? "incomplete" : "clear";
   const verdictTitle = attentionCount
     ? `応募前に${attentionCount}件、優先して確認してください`
@@ -829,6 +875,13 @@ function ReportView({ job, isDemo, onQuestions, onHistory, copy, copied, record,
     : "主要な求人条件を確認できました";
   const verdictText = record?.aiAnalysis?.summary || "求人情報と公開情報を整理し、確認が必要な点を抽出しました。";
   return <div className="view report-view graduate-report"><div className="report-company graduate-report-company"><div><span className="report-mark">X</span><div><small>ブラックリスク × 入社前デューデリジェンス</small><h1>{job.company || "企業名未入力"}</h1><p>{job.position || "職種未入力"} · {job.employment || "雇用形態未入力"}</p></div></div><div className="report-company-actions"><button className="history-return-button" onClick={onHistory}>← 分析履歴</button>{record && <button className={record.favorite ? "fav active" : "fav"} onClick={() => onUpdate(record.id, { favorite: !record.favorite })}>{record.favorite ? "★ お気に入り" : "☆ お気に入り"}</button>}<button className="new-scan-button" onClick={onNew}>別の求人を調べる</button></div></div>
+    <section className="investigation-hero" aria-label="AI調査サマリー">
+      <div className="investigation-scanline" />
+      <header><span><i /> INVESTIGATION COMPLETE</span><small>REPORT #{reportCode}</small></header>
+      <div className="investigation-main"><div><small>JOB X-RAY / TARGET ENTITY</small><h2>{job.company || "企業名未入力"}</h2><p>{job.position || "職種未入力"} <span>/</span> {job.location || "勤務地未確認"}</p></div><div className={`investigation-signal ${blackRiskLevel.toLowerCase()}`}><span>{blackRiskLevel}</span><b>{blackRiskScore}</b><small>RISK SIGNAL</small></div></div>
+      <div className="investigation-metrics"><div><small>ATTENTION</small><b>{String(attentionCount).padStart(2, "0")}</b><span>優先確認</span></div><div><small>MISSING</small><b>{String(missingCount).padStart(2, "0")}</b><span>情報不足</span></div><div><small>VERIFIED</small><b>{String(research?.sources.length || 0).padStart(2, "0")}</b><span>証拠リンク</span></div><div><small>ENTITY</small><b>{companyMatch ? "MATCH" : "OPEN"}</b><span>{companyMatch ? "法人照合済み" : "照合待ち"}</span></div><div><small>AI CONFIDENCE</small><b>{analysisConfidence || "—"}{analysisConfidence ? "%" : ""}</b><span>解析信頼度</span></div></div>
+      <footer><span>求人票</span><i className="complete" /><span>条件抽出</span><i className="complete" /><span>法人照合</span><i className={companyMatch ? "complete" : "pending"} /><span>公開情報</span><i className={hasResearchEvidence ? "complete" : "pending"} /><strong>REPORT READY</strong></footer>
+    </section>
     <section className={`graduate-verdict ${verdictTone}`}><div className="graduate-verdict-icon">{attentionCount ? "!" : missingCount ? "?" : "✓"}</div><div><small>BLACK RISK FLASH REPORT</small><h2>{verdictTitle}</h2><p>{verdictText}</p><div className="graduate-verdict-facts"><span><b>{attentionCount}</b> 要確認</span><span><b>{missingCount}</b> 未確認</span><span><b>{researchCount}</b> 外部情報</span></div></div></section>
     {isDemo && <div className="graduate-demo-banner"><b>完成レポートの表示サンプル</b><span>会社名、法人番号、会社の職場数値はすべて架空です。画面の機能と情報の見せ方を確認するためのデータです。</span></div>}
 
@@ -838,12 +891,15 @@ function ReportView({ job, isDemo, onQuestions, onHistory, copy, copied, record,
         <section className={`black-risk-engine ${blackRiskLevel.toLowerCase()}`}><div><small>BLACK RISK SIGNAL</small><strong>{blackRiskLevel}</strong></div><b>{blackRiskScore}<span>/100</span></b><p>{blackRiskLabel}<small>高いほど、応募前に確認すべき信号が多い</small></p></section>
         <section className="dd-engine"><div><small>OFFER DUE DILIGENCE</small><strong>{ddClearCount}/{dueDiligenceChecks.length}</strong></div><b>{Math.round(ddClearCount / dueDiligenceChecks.length * 100)}<span>%</span></b><p>入社条件の確認度<small>{ddAttentionCount ? `${ddAttentionCount}項目は記載があっても要注意` : "重大な矛盾は未検出"}</small></p></section>
       </div>
+      <section className="document-xray"><header><div><small>LIVE DOCUMENT X-RAY</small><h3>{sourceText ? "求人票の原文を透視する" : "求人票から抽出した条件を透視する"}</h3></div><div className="xray-legend"><span className="attention">危険信号</span><span className="claim">宣伝表現</span><span className="clear">明確な条件</span></div></header><div className="document-xray-grid"><div className="xray-document" aria-label="求人票の解析行">{xrayLines.length ? xrayLines.map((item, index) => <button type="button" className={`${item.tone} ${activeXrayIndex === index ? "active" : ""}`} key={`${item.line}-${index}`} onClick={() => setSelectedXrayLine(index)}><span>{String(index + 1).padStart(2, "0")}</span><b>{item.line}</b><i /></button>) : <p>解析できる求人票テキストがありません。</p>}</div><aside className={activeXrayLine?.tone || "neutral"}><small>SELECTED SIGNAL</small><strong>{activeXrayLine?.label || "NO SIGNAL"}</strong><p>{activeXrayLine?.note || "求人票の行を選ぶと、AIの読み取り理由を表示します。"}</p>{activeXrayLine && <blockquote>{activeXrayLine.line}</blockquote>}<span>行をタップして解析ポイントを切り替え</span></aside></div></section>
       <div className="xray-overview">
         <section className="transparency-fingerprint"><div className="fingerprint-score"><span><b>{transparencyScore}</b><small>/ 100</small></span><div><small>求人透明度</small><b>{transparencyScore >= 80 ? "情報が比較的明確" : transparencyScore >= 55 ? "確認すれば判断できる" : "情報不足が多い"}</b></div></div><div className="fingerprint-bars">{transparencyDimensions.map((item) => <div key={item.label}><header><b>{item.label}</b><span>{item.score}</span></header><i><span style={{ width: `${item.score}%` }} /></i><small>{item.note}</small></div>)}</div></section>
         <section className="work-reality"><div className="work-reality-head"><small>WORK REALITY SIMULATOR</small><h3>数字に直すと、こう見える。</h3></div><div className="reality-grid"><div><small>月給</small><b>{monthlySalary ? `¥${monthlySalary.toLocaleString("ja-JP")}` : "算出不可"}</b><span>求人票ベース</span></div><div className={fixedOvertimeHours >= 40 ? "attention" : ""}><small>固定残業</small><b>{fixedOvertimeHours ? `${fixedOvertimeHours}h` : "記載なし"}</b><span>月あたり</span></div><div><small>想定月間時間</small><b>{monthlySalary ? `${estimatedMonthlyHours}h` : "算出不可"}</b><span>所定160hとして試算</span></div><div><small>実質時給目安</small><b>{estimatedHourlyPay ? `¥${estimatedHourlyPay.toLocaleString("ja-JP")}` : "算出不可"}</b><span>固定残業を全て働いた場合</span></div><div><small>年収下限目安</small><b>{annualSalaryFloor ? `¥${Math.round(annualSalaryFloor / 10000).toLocaleString("ja-JP")}万` : "算出不可"}</b><span>賞与を含まない</span></div><div><small>年間休日</small><b>{annualHolidayDays ? `${annualHolidayDays}日` : "未確認"}</b><span>求人票ベース</span></div></div><p>※ 求人票から機械的に換算した比較用の目安です。実際の手取り・労働時間を保証するものではありません。</p></section>
       </div>
       <section className="claim-evidence-board"><header><div><small>CLAIM vs EVIDENCE</small><h3>求人票の主張と、外部情報を照合</h3></div><span>{claimEvidenceRows.length} SIGNALS</span></header><div className="claim-evidence-table"><div className="claim-evidence-row table-head"><span>求人票の表現</span><span>確認できた情報</span><span>判定</span></div>{claimEvidenceRows.length ? claimEvidenceRows.map((item) => <div className={`claim-evidence-row ${item.status}`} key={`${item.claim}-${item.evidence}`}><b>{item.claim}</b><span>{item.evidence}</span><strong>{item.status === "support" ? "✓ " : item.status === "attention" ? "! " : "— "}{item.verdict}</strong></div>) : <div className="claim-evidence-empty">比較できる宣伝表現や公開データがまだありません。</div>}</div></section>
+      {research?.sources.length ? <EvidenceConstellation research={research} company={companyMatch?.name || job.company} /> : null}
       <section className="due-diligence-board"><header><div><small>12-POINT OFFER DD</small><h3>内定承諾前に、書面で確認する条件</h3></div><span><b>{ddClearCount}</b> 確認済み · <b>{dueDiligenceChecks.length - ddClearCount}</b> 要確認</span></header><div className="dd-check-grid">{dueDiligenceChecks.map((item, index) => <article className={item.status} key={item.label}><span>{String(index + 1).padStart(2, "0")}</span><div><b>{item.label}</b><small>{item.value}</small></div><strong>{item.status === "clear" ? "確認" : item.status === "attention" ? "注意" : "未確認"}</strong></article>)}</div><footer>求人票に書かれていない項目は違反と断定せず、面接・労働条件通知書で確認する項目として扱います。</footer></section>
+      <section className={`offer-gate ${gateStatus.toLowerCase()}`}><div className="offer-gate-status"><small>OFFER DECISION GATE</small><strong>{gateStatus}</strong><p>{gateStatus === "READY" ? "主要条件の確認が完了しました。最終判断に進める状態です。" : gateStatus === "CHECK" ? "あと少しです。残る条件を書面または面接で確認してください。" : `未確認の条件が${dueDiligenceChecks.length - resolvedCheckCount}件あります。承諾前に確認を進めてください。`}</p><div><i><span style={{ width: `${gateProgress}%` }} /></i><b>{gateProgress}% READY</b></div></div><div className="offer-gate-checks">{dueDiligenceChecks.map((item) => { const resolved = item.status === "clear" || reviewedChecks.has(item.label); return <button type="button" key={item.label} className={`${item.status} ${resolved ? "resolved" : ""}`} disabled={!record || item.status === "clear"} onClick={() => toggleReviewedCheck(item.label)}><span>{resolved ? "✓" : item.status === "attention" ? "!" : "·"}</span><div><b>{item.label}</b><small>{item.status === "clear" ? "求人票・公開情報で確認" : reviewedChecks.has(item.label) ? "自分で確認済みに設定" : "確認したらタップ"}</small></div></button>; })}</div><footer><button type="button" onClick={() => window.print()}>調査レポートを印刷 / PDF</button><button type="button" className="gate-primary" onClick={onQuestions}>未確認項目を面接で聞く →</button></footer></section>
     </section>
 
     <div className="graduate-result-layout"><section className="graduate-priority"><div className="graduate-section-heading"><span>01</span><div><h2>見落としやすいポイント</h2><p>重要な順に3つだけ表示しています。</p></div></div><div className="graduate-risk-list">{priorityChecks.map((item, index) => <article key={`${item.title}-${index}`} className={item.tone}><header><span>{item.tone === "yellow" ? "要確認" : item.tone === "green" ? "条件明確" : "情報なし"}</span><small>{item.source}</small></header><h3>{item.title}</h3><p>{item.message}</p><details><summary>なぜ注意が必要？ <span>＋</span></summary><div><b>{item.jobValue}</b><p>{item.dataLabel}: {item.dataValue}</p></div></details></article>)}</div></section>
@@ -859,6 +915,12 @@ function ReportView({ job, isDemo, onQuestions, onHistory, copy, copied, record,
   </div>;
 }
 
+function EvidenceConstellation({ research, company }: { research: ResearchResult; company: string }) {
+  const kindLabels: Record<ResearchSource["kind"], string> = { official: "公式", public: "公的", news: "報道", other: "Web" };
+  const nodes = research.sources.slice(0, 6);
+  return <section className="evidence-constellation"><header><div><small>EVIDENCE CONSTELLATION</small><h3>AIがつないだ証拠ネットワーク</h3></div><span><i /> {nodes.length} LIVE SOURCES</span></header><div className="evidence-orbit"><div className="evidence-core"><small>TARGET ENTITY</small><b>{company || "企業名未入力"}</b><span>{research.findings.length} findings verified</span></div><div className="evidence-nodes">{nodes.map((source, index) => <a href={source.url} target="_blank" rel="noreferrer" key={source.url} className={`node-${index + 1}`}><i>{String(index + 1).padStart(2, "0")}</i><div><small>{kindLabels[source.kind]} SOURCE</small><b>{source.title}</b><span>{new URL(source.url).hostname.replace(/^www\./, "")}</span></div><strong>↗</strong></a>)}</div></div><footer>点灯しているノードは、この調査で実際にアクセスを確認できたページです。</footer></section>;
+}
+
 function ReportSectionTitle({ number, title, description, aside }: { number: string; title: string; description: string; aside?: React.ReactNode }) {
   return <header className="report-section-title"><span>{number}</span><div><h2>{title}</h2><p>{description}</p></div>{aside && <aside>{aside}</aside>}</header>;
 }
@@ -870,6 +932,7 @@ function CompanyResearch({ research, companyMatch }: { research: ResearchResult;
     { label: "GビズINFO", hit: hosts.some((host) => host.includes("gbiz.go.jp")) },
     { label: "企業公式", hit: research.sources.some((source) => source.kind === "official") },
     { label: "ニュース", hit: research.sources.some((source) => source.kind === "news") },
+    { label: "東京都OD", hit: hosts.some((host) => host.includes("data.metro.tokyo.lg.jp")) },
   ];
   return <section className="report-block company-research-block" id="company-research"><ReportSectionTitle number="03" title="AI自律会社調査" description="AIが求人票の外へ出て、複数のWebソースを検索・照合した結果です。" /><div className="research-trace"><div><small>AGENT TRACE</small><b>{research.sources.length}ページの証拠リンクを確認</b></div>{trace.map((item) => <span key={item.label} className={item.hit ? "hit" : "miss"}><i>{item.hit ? "✓" : "—"}</i>{item.label}<small>{item.hit ? "HIT" : "NO PUBLIC HIT"}</small></span>)}</div><div className="company-research-summary"><div><small>AI RESEARCH SUMMARY</small><b>{research.status === "completed" ? `${research.findings.length}件の外部情報を抽出` : "公開情報が限定的"}</b><p>{research.summary || "公開Web上で確認できた情報を整理しました。"}</p></div>{companyMatch && <aside><small>確認した法人</small><b>{companyMatch.name}</b><span>法人番号 {companyMatch.corporateNumber}</span></aside>}</div>{research.findings.length ? <div className="company-finding-grid">{research.findings.map((finding, index) => <article key={`${finding.sourceUrl}-${index}`}><header><span>{String(index + 1).padStart(2, "0")}</span><small>{finding.category}</small></header><h3>{finding.title}</h3><p>{finding.fact}</p>{finding.whyItMatters && <div><b>求職者にとって</b><span>{finding.whyItMatters}</span></div>}<a href={finding.sourceUrl} target="_blank" rel="noreferrer">{finding.sourceTitle}で証拠を開く ↗</a></article>)}</div> : <div className="company-research-empty"><b>外部ソースでは証拠を十分に確認できませんでした</b><p>求人票の内容をベースに、AIが面接で確認する質問に変換しています。</p></div>}</section>;
 }
